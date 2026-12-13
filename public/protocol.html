@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Okimochi · Target protocol v1</title>
+<link rel="icon" href="./logo.svg">
+<link rel="stylesheet" href="./style.css">
+<style>
+  .wrap{max-width:870px}
+  .prose{max-width:none;margin:30px auto}
+  .prose h2{margin-top:38px}
+  .prose h3{margin-top:20px}
+  .prose a{display:inline;color:var(--purple);font-weight:580}
+  .prose pre{font-size:13px}
+  .prose h1{font-size:clamp(24px,5vw,34px);letter-spacing:-.04em;white-space:normal}
+  .toc{display:flex;gap:10px 20px;flex-wrap:wrap;margin:22px 0;font-size:14px}
+  .prose .note{background:#ecf7f4;color:#205e52;padding:15px;border-radius:12px}
+</style>
+</head>
+<body>
+<header><div class="wrap top">
+  <a class="brand" href="./"><img alt="" src="./logo.svg" width="38" height="38">okimochi</a>
+  <a class="purple" href="./#embed">Back to Connect</a>
+</div></header>
+<main class="wrap">
+<article class="panel prose">
+  <h1>Target protocol v1</h1>
+  <p>A target describes what is happening. Okimochi records the participant’s chosen signals on its own clock. Only after capture does it match each observation to the target’s timeline.</p>
+  <p class="note">A player might feel afraid when a gate opens and want to preserve that surprise. Another might feel afraid because the exit is hard to find and ask to improve it. The same feeling can lead to either decision.</p>
+  <div class="toc"><a href="#events">Snapshots</a><a href="#browser">Website</a><a href="#native">Native app</a><a href="#file">Timeline file</a><a href="#review">Review and reports</a></div>
+  <h2 id="events">Describe the current state</h2>
+  <p>Pick a stable <code>target</code> ID for the product and an optional <code>revision</code> for the build or cut. Use a <code>scene</code> for a level, page, chapter or passage. Use an <code>object</code> for a character, control or detail within it. Every ID must match <code>^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$</code>.</p>
+  <p>Each snapshot replaces the previous one. Supply at least one of <code>scene</code>, <code>object</code> or <code>positionMs</code>. Include the scene again when changing the focused object. A position is the last observed playback time, never a promise that playback is advancing. Send <code>clear: true</code> alone in place of those fields when leaving the experience or entering a private area.</p>
+  <p>Use integer milliseconds from 0 to 604800000. Send meaningful changes, up to 2,000 events per session. Live events are timestamped on receipt. For updates received in the same millisecond the last one wins. Unknown fields are rejected. Use public IDs only. Never include a URL, entered text, account details or a participant ID. Okimochi cannot tell whether an otherwise valid ID is sensitive.</p>
+
+  <h2 id="browser">Website or browser game</h2>
+  <p>Serve the public folder from your own origin. The script attributes below enable a separate, unchecked context option. Once the participant opts in and the session starts, the widget listens for <code>okimochi:context</code> and sends <code>okimochi:ready</code>. On stop it detaches the listener before sending <code>okimochi:closed</code>. Both notifications contain version, target and revision. The revision is empty when omitted.</p>
+<pre>&lt;script type="module" src="/okimochi/embed.js"
+  data-okimochi-kind="game" data-okimochi-target="garden"
+  data-okimochi-revision="2.1"&gt;&lt;/script&gt;
+&lt;script&gt;
+  let connected = false
+  function publish(snapshot) {
+    if (connected) window.dispatchEvent(new CustomEvent(
+      'okimochi:context', {detail: {version: 1, ...snapshot}}
+    ))
+  }
+  window.addEventListener('okimochi:ready', ({detail}) =&gt; {
+    if (detail.version !== 1 || detail.target !== 'garden') return
+    connected = true
+    publish({scene: 'bridge'})
+  })
+  window.addEventListener('okimochi:closed', () =&gt; {
+    connected = false
+  })
+  // On focus call publish({scene: 'bridge', object: 'gate'})
+  // On exit call publish({clear: true})
+&lt;/script&gt;</pre>
+  <p><a href="./example.html">Try the Trailfinder demo</a>. Enable scene and object IDs, choose a trail, mark the moment and stop. In Review, choose the trail, describe the feeling and select Preserve or Improve if appropriate. Only <b>Send to site</b> dispatches <code>okimochi:report</code> to the host page.</p>
+
+  <h2 id="native">Native game or app on this computer</h2>
+  <p>Run <code>risp tasks serve</code>. In <a href="./#companion">Companion</a>, enable <b>Pair with a local app</b> and start a session. If you will switch tabs, enable background capture separately. Give the displayed code to your trusted app. The included Risp example sends a single snapshot. Run this command in the project directory and enter the code when prompted.</p>
+<pre>risp examples/publish.risp bridge gate</pre>
+  <p>The example uses the Risp standard HTTP client. It sends the following JSON object, replacing the placeholder with the code read from standard input.</p>
+<pre>{
+  "version": 1,
+  "code": "PAIRING_CODE",
+  "target": "garden",
+  "revision": "2.1",
+  "scene": "bridge",
+  "object": "gate"
+}</pre>
+  <p>Send each snapshot to <code>http://127.0.0.1:4280/context/publish</code> using <code>Content-Type: application/json</code>.</p>
+  <p>POST one JSON object per request, at most 1,024 bytes. Use the loopback address. The native endpoint rejects browser Origin and Sec-Fetch-Site headers. The first valid event fixes the target and revision until stop. The response is <code>{"ok":true}</code>. No feelings, sensor data or review decisions flow back over this connection.</p>
+  <p>HTTP 400 indicates invalid input, 403 an invalid code or disallowed request, 409 a different target or revision, and 429 too many events. Only one Companion session can pair at a time. The code expires on stop or after 75 seconds without a Companion poll. The server uses a separate private reader token. Treat locally installed programs as trusted. The loopback service cannot authenticate a program by its HTTP headers.</p>
+  <p>The relay and browser align their start times on the same device and measure elapsed time from there. Network and scheduling delays can shift the match. On loss of the connection or overflow, the incomplete timeline is discarded so an old scene cannot be attached to later reactions.</p>
+
+  <h2 id="file">Attach a timeline after capture</h2>
+  <p>In <a href="./#sessions">Review</a>, open a report and choose <b>Attach timeline</b>. Use a JSON file up to 1 MB with at least one event. Verify that the target, revision and time origin match the session. To correct the file, detach it and attach a new one. Detaching clears the chosen links and leaves the participant’s feelings and actions on their original moments.</p>
+<pre>{
+  "version": 1,
+  "target": "garden",
+  "revision": "2.1",
+  "clock": "session",
+  "events": [
+    {"atMs": 0, "scene": "market"},
+    {"atMs": 8400, "scene": "bridge", "object": "gate"},
+    {"atMs": 15000, "clear": true}
+  ]
+}</pre>
+  <p>List events in strictly increasing order. For <code>session</code>, zero is when recording became active after setup. For <code>media</code>, zero is the beginning of the movie or song. A media timeline requires recorded playback positions. Omit <code>positionMs</code> in a media timeline. <a href="./evening-drift.json" download>Download the example for Evening Drift</a> and attach it to a recording of the sample film.</p>
+
+  <h2 id="review">Read a reviewed report</h2>
+  <p>Session matching includes the snapshot active at <code>startMs</code> and changes through <code>endMs</code>, including a final mark. A clear removes earlier candidates. For older reports the end is estimated from <code>at</code> in seconds and the start from the duration <code>ms</code>. Media matching uses the snapshot active at the recorded <code>mediaMs</code> at the end of a window, even after a seek. No reaction delay is assumed.</p>
+  <p>Report format 2 contains the optional v1 <code>timeline</code> and an array of <code>windows</code>. The timeline includes all accepted snapshots, even if no one selected them. Inspect it before sharing. Here is part of a reviewed window.</p>
+<pre>{
+  "startMs": 9000, "endMs": 12000,
+  "emotion": "Afraid", "source": "reported",
+  "contextSource": "confirmed",
+  "context": {
+    "target": "garden", "revision": "2.1", "atMs": 8400,
+    "scene": "bridge", "object": "gate"
+  },
+  "action": "preserve",
+  "choice": {
+    "contextAtMs": 8400, "feeling": "Afraid", "action": "preserve"
+  }
+}</pre>
+  <p><code>timing</code> gives one possible context. <code>ambiguous</code> means several events overlapped the window. <code>confirmed</code> means a person selected the event. <code>declined</code> means they selected none. The last two choices use an event’s <code>atMs</code> or <code>null</code> in <code>choice.contextAtMs</code>. Ambiguous and declined moments omit <code>context</code>. With no overlap both context fields are absent.</p>
+  <p>Only an explicit review choice creates an <code>action</code> of <code>preserve</code> or <code>improve</code>. It refers to the selected target part only on a confirmed link. Otherwise it applies to the moment. A reported feeling has <code>source: "reported"</code>. Interpretations from cues remain tentative. Neither timing nor confirmation establishes causation.</p>
+<pre>window.addEventListener('okimochi:report', ({detail}) =&gt; {
+  for (const w of detail.windows) {
+    if (w.contextSource !== 'confirmed' || !w.action) continue
+    // Present these together in your team's review.
+    const {target, revision, scene, object, positionMs} = w.context
+    const {emotion, source, relation, relationSource, action} = w
+  }
+})</pre>
+  <p>Standalone users share by exporting JSON themselves. A developer can open it in Review, filter by scene, object or action, and copy the Risp-generated prompt. Choices made after import represent the person editing that copy. The format does not verify authorship.</p>
+</article>
+</main>
+</body></html>

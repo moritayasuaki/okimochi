@@ -1,0 +1,131 @@
+(import "../src/engine.risp" evaluate)
+(import "../src/relations.risp" member feelings-for)
+(import "std/test" expect)
+
+;; Inspect individual fields so a label in a prompt or another pair cannot
+;; accidentally satisfy an assertion about the primary interpretation.
+(def response () ((input String)) Json
+  (begin (let parsed (json-parse (evaluate input))) (field (field parsed 1) 0)))
+
+(def text-of () ((val (Pair Bool Json))) String
+  (begin (let s (json-as-string (field val 1))) (field s 1)))
+
+(def items () ((value Json)) (List Json)
+  (begin (let xs (json-as-array value)) (field xs 1)))
+
+(def populated () ((value String)) Bool
+  (if (string-equal value "") #f #t))
+
+(def valid-entry () ((entry Json)) Bool
+  (if (populated (text-of (json-get entry "tendency")))
+    (member (text-of (json-get entry "feeling")) (feelings-for (text-of (json-get entry "relation")))) #f))
+
+(def valid-layer () ((layer Json)) Bool
+  (begin
+    (let data (json-get layer "entries"))
+    (let entries (items (field data 1)))
+    (if (is-zero (list-len entries)) #f
+      (if (populated (text-of (json-get layer "title")))
+        (list-fold entries (populated (text-of (json-get layer "question")))
+          (lambda ((valid Bool) (entry Json)) Bool (if valid (valid-entry entry) #f))) #f))))
+
+(def test-four-layers () () (Result Unit)
+  (begin
+    (let layers (items (response "{\"mode\":\"hierarchy\"}")))
+    (let names (list-map layers (lambda ((layer Json)) String (text-of (json-get layer "id")))))
+    (let-ok a (expect (string-equal (string-join names ",") "protection,regulation,connection,exploration")
+                      "Hierarchy exposes the four layers in order"))
+    (expect (list-fold layers #t (lambda ((ok Bool) (layer Json)) Bool (if ok (valid-layer layer) #f)))
+            "Each layer has a question and entries with responses and matching reverse links")))
+
+(def test-satisfaction-and-safety () () (Result Unit)
+  (begin
+    (let enough (response "{\"feeling\":\"Satisfied\"}"))
+    (let peace (response "{\"feeling\":\"Peaceful\"}"))
+    (let-ok a (expect (string-equal (text-of (json-get enough "layer")) "regulation") "Satisfaction regulates consumption"))
+    (let-ok b (expect (string-equal (text-of (json-get enough "relation")) "enough") "Satisfaction suggests having enough"))
+    (let-ok c (expect (string-equal (text-of (json-get peace "layer")) "regulation") "Peace is a state of regulation"))
+    (let-ok d (expect (string-equal (text-of (json-get peace "relation")) "safe") "Peace suggests safety"))
+    (expect (populated (text-of (json-get enough "tendency"))) "Suggest what someone might want to do next")))
+
+(def test-care-is-reported () () (Result Unit)
+  (begin
+    (let love (response "{\"feeling\":\"Love\"}"))
+    (let mercy (response "{\"feeling\":\"Mercy\"}"))
+    (let-ok a (expect (string-equal (text-of (json-get love "layer")) "connection") "Love relates to connection"))
+    (let-ok b (expect (string-equal (text-of (json-get love "relation")) "love") "Love can suggest attachment"))
+    (let-ok c (expect (string-equal (text-of (json-get mercy "layer")) "connection") "Mercy relates to care"))
+    (let-ok d (expect (string-equal (text-of (json-get mercy "relation")) "mercy") "Mercy can suggest restraint"))
+    (expect (string-equal (text-of (json-get mercy "source")) "reported") "Keep the participant's choice")))
+
+(def test-cues-leave-motives-open () () (Result Unit)
+  (begin
+    (let x (response "{\"kind\":\"art\",\"expression\":\"Smiling\",\"tone\":\"Upbeat tone\",\"returns\":3,\"clicks\":2}"))
+    (let-ok a (expect (if (member (text-of (json-get x "emotion")) (list String "Love" "Mercy")) #f #t)
+                      "A smile, voice and repeat visits do not establish love or mercy"))
+    (let-ok b (expect (string-equal (text-of (json-get x "quality")) "") "Cues cannot establish pleasantness"))
+    (let extras (json-get x "additional"))
+    (expect (is-zero (list-len (items (field extras 1)))) "Sensors cannot add reported feelings")))
+
+(def test-enjoyable-fear-and-curiosity () () (Result Unit)
+  (begin
+    (let x (response "{\"kind\":\"movie\",\"feeling\":\"Afraid\",\"quality\":\"pleasant\",\"additional\":[{\"feeling\":\"Curious\",\"relation\":\"discovery\"}]}"))
+    (let extras (json-get x "additional"))
+    (let extra (list-get-or (items (field extras 1)) 0 (json-null)))
+    (let-ok a (expect (string-equal (text-of (json-get x "emotion")) "Afraid") "Keep fear even when the scene is enjoyable"))
+    (let-ok b (expect (string-equal (text-of (json-get x "layer")) "protection") "Fear belongs to protection"))
+    (let-ok c (expect (string-equal (text-of (json-get x "quality")) "pleasant") "The participant enjoyed the scene"))
+    (let-ok d (expect (string-equal (text-of (json-get extra "emotion")) "Curious") "Curiosity coexists with fear"))
+    (let-ok e (expect (string-equal (text-of (json-get extra "relation")) "discovery") "Curiosity has its own relationship"))
+    (let-ok f (expect (string-equal (text-of (json-get extra "layer")) "exploration") "Curiosity belongs to exploration"))
+    (let-ok g (expect (string-equal (text-of (json-get extra "source")) "reported") "Secondary feeling is reported"))
+    (let-ok h (expect (string-equal (text-of (json-get extra "relationSource")) "reported") "Secondary relationship is reported"))
+    (let-ok i (expect (populated (text-of (json-get extra "tendency"))) "Secondary feeling has a possible response"))
+    (let-ok j (expect (populated (text-of (json-get extra "relationship"))) "Secondary relationship has a description"))
+    (let-ok k (expect (string-contains (text-of (json-get x "summary")) "Curious") "Summary includes curiosity"))
+    (expect (string-contains (text-of (json-get x "prompt")) "Curious") "Prompt includes curiosity")))
+
+(def test-extra-relationship-is-independent () () (Result Unit)
+  (begin
+    (let x (response "{\"feeling\":\"Sad\",\"relation\":\"connection\",\"quality\":\"both\",\"additional\":[{\"feeling\":\"Happy\",\"relation\":\"loss\"}]}"))
+    (let extras (json-get x "additional"))
+    (let extra (list-get-or (items (field extras 1)) 0 (json-null)))
+    (let-ok a (expect (string-equal (text-of (json-get x "quality")) "both") "Allow mixed pleasant and unpleasant experience"))
+    (let-ok b (expect (string-equal (text-of (json-get x "relation")) "connection") "Keep the original relationship"))
+    (let-ok c (expect (string-equal (text-of (json-get extra "emotion")) "Happy") "Preserve a second feeling"))
+    (expect (string-equal (text-of (json-get extra "relation")) "loss") "Keep an unusual pairing even when another choice is likely")))
+
+(def test-motive-needs-confirmation () () (Result Unit)
+  (begin
+    (let x (response "{\"relation\":\"mercy\",\"expression\":\"Smiling\"}"))
+    (let y (response "{\"relation\":\"love\"}"))
+    (let-ok a (expect (string-equal (text-of (json-get x "emotion")) "") "Selecting a relationship cannot confirm mercy"))
+    (let-ok b (expect (string-equal (text-of (json-get y "emotion")) "") "Attachment cannot confirm love"))
+    (expect (string-equal (text-of (json-get x "relationSource")) "reported") "Keep the relationship")))
+
+(def test-quality-is-independent () () (Result Unit)
+  (begin
+    (let x (response "{\"quality\":\"unpleasant\"}"))
+    (let y (response "{\"quality\":\"invalid\",\"feeling\":\"Neutral\"}"))
+    (let-ok a (expect (string-equal (text-of (json-get x "emotion")) "") "An unpleasant moment has no assumed motive"))
+    (let-ok b (expect (string-equal (text-of (json-get x "quality")) "unpleasant") "Quality can stand alone"))
+    (let-ok c (expect (string-equal (text-of (json-get y "quality")) "") "Invalid quality stays open"))
+    (expect (string-equal (text-of (json-get y "layer")) "") "Neutral has no assigned layer")))
+
+(def test-checkout-and-film () () (Result Unit)
+  (begin
+    (let checkout (response "{\"kind\":\"web\",\"where\":\"Payment\",\"feeling\":\"Afraid\",\"dwell\":3000}"))
+    (let film (response "{\"kind\":\"movie\",\"feeling\":\"Afraid\",\"quality\":\"pleasant\"}"))
+    (let-ok a (expect (string-equal (text-of (json-get checkout "relation")) "risk") "Reported fear can mean risk"))
+    (let-ok b (expect (string-contains (text-of (json-get checkout "question")) "way back") "Consider reversibility in checkout"))
+    (expect (string-contains (text-of (json-get film "question")) "welcome") "Check whether fear was welcome in a film")))
+
+(def test-revisit-or-linger () () (Result Unit)
+  (begin
+    (let replay (response "{\"kind\":\"movie\",\"rewinds\":1}"))
+    (let art (response "{\"kind\":\"art\",\"dwell\":3000}"))
+    (let-ok a (expect (string-equal (text-of (json-get replay "relation")) "revisit") "Suggest another look"))
+    (let-ok b (expect (string-equal (text-of (json-get replay "source")) "activity") "Replay is a cue"))
+    (let-ok c (expect (string-contains (text-of (json-get replay "question")) "confusion") "Include alternative explanations"))
+    (let-ok d (expect (string-equal (text-of (json-get art "emotion")) "") "A stationary pointer alone gives no feeling"))
+    (expect (string-contains (text-of (json-get art "evidence")) "3 seconds") "Keep the pointer observation")))

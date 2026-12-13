@@ -1,0 +1,25 @@
+;; Run from the project root. All test cases run under risp test.
+(def invoke-tool () ((program String) (args (List String))) U32
+  (begin
+    (let child (run-process program args))
+    (let logs (field child 1))
+    (let out (if (string-equal (field logs 0) "") (unit) (print (field logs 0))))
+    (let issues (if (string-equal (field logs 1) "") (unit) (eprint (field logs 1))))
+    (field child 0)))
+
+;; The native host provides loopback sockets, Core Graphics and Chrome I/O.
+(def host () ((task String)) U32
+  (invoke-tool "cargo" (list String "run" "--quiet" "--locked" "--manifest-path"
+    "scripts/native/Cargo.toml" "--" task)))
+
+(def main () ((args (List String))) U32
+  (begin
+    (let task (list-get-or args 0 "help"))
+    (if (string-equal task "serve")
+      (begin
+        (print "Open http://127.0.0.1:4280/ and press Ctrl-C to stop.")
+        (host "serve"))
+      (if (string-equal task "build") (invoke-tool "sh" (list String "scripts/build.sh"))
+        (if (string-equal task "test") (host "test")
+          (if (string-equal task "test-core") (invoke-tool "risp" (list String "test" "tests"))
+            (begin (print "risp tasks serve | build | test | test-core") (if (string-equal task "help") 0 1))))))))

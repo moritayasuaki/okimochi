@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "target": "evening-drift",
+  "revision": "v1",
+  "clock": "media",
+  "events": [
+    {"atMs": 0, "scene": "opening", "object": "lake"},
+    {"atMs": 15000, "scene": "drift", "object": "red-balloon"},
+    {"atMs": 30000, "scene": "sunset", "object": "reflections"}
+  ]
+}

@@ -1,0 +1,18 @@
+[package]
+name = "okimochi-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "okimochi-host"
+path = "main.rs"
+
+[dependencies]
+getrandom = "0.3"
+httparse = "1"
+libc = "0.2"
+serde = "1"
+serde_json = "1"
+tempfile = "3"
+

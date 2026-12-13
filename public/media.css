@@ -1,0 +1,20 @@
+/* Shared transport for audio and video, with a still cover for audio. */
+#stage.music #content{cursor:pointer}
+#music{display:grid;place-items:center;background:radial-gradient(ellipse at 60% 0,#948aab,#625a80 55%,#34314f)}
+#music svg{height:68%;width:auto;max-width:80%;filter:drop-shadow(0 12px 16px #24162c55)}
+#stage.music #controls{background:linear-gradient(transparent,#161327a6);padding:36px 20px 15px;justify-content:flex-start}
+#stage.music #controls>*:not(#expand){display:block}
+#stage.music #controls>button:not(#expand){display:flex}
+#stage.music #expand{width:auto;height:30px;background:none}
+
+/* Reserve a gutter for fullscreen controls and keep the text area readable. */
+#stage.story{min-height:min(390px,65vh);background:#faf9f5}
+#story{overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;color:#2f2a35;
+  padding:clamp(24px,4vw,58px) max(26px,calc((100% - 62ch)/2)) 74px;
+  font:clamp(17px,1.4vw,22px)/1.75 Georgia,serif;tab-size:4;outline-offset:-4px}
+#story:focus-visible{outline:3px solid #998add}
+#stage.other #controls{display:none}
+@media(max-width:740px){
+  #stage.music #controls{padding:23px 10px 6px}
+  #music svg{height:61%}
+}

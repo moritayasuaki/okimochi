@@ -1,0 +1,35 @@
+(import "std/test" expect)
+(import "fixture.risp" native)
+(export browser visit click select-value wait-for js observe delay viewport publish text matches excludes)
+
+;; The native driver performs browser operations. Test cases and their
+;; expectations live in Risp. Each invocation gets an isolated profile.
+(def browser () ((actions (List String))) (Result Json)
+  (native "chrome" (json-stringify (json-array (list-map actions (lambda ((s String)) Json (json-string s)))))))
+
+(def visit () ((path String)) String (string-concat "visit " path))
+(def click () ((selector String)) String (string-concat "click " selector))
+(def select-value () ((selector String) (value String)) String
+  (string-join (list String "select " selector "\n" value) ""))
+(def wait-for () ((expr String)) String (string-concat "wait " expr))
+(def js () ((expr String)) String (string-concat "js " expr))
+(def observe () ((name String) (expr String)) String
+  (string-join (list String "observe " name "\n" expr) ""))
+(def delay () ((ms U32)) String (string-concat "delay " (format-u32 ms)))
+(def viewport () ((width U32) (height U32)) String
+  (string-join (list String "viewport" (format-u32 width) (format-u32 height)) " "))
+(def publish () ((snapshot String)) String (string-concat "publish " snapshot))
+
+(def text () ((item (Pair Bool Json))) String
+  (begin
+    (let raw (json-as-string (field item 1)))
+    (if (field raw 0) (field raw 1) "<missing observation>")))
+
+(def matches () ((item (Pair Bool Json)) (expected String) (message String)) (Result Unit)
+  (begin
+    (let actual (text item))
+    (expect (string-equal actual expected)
+      (string-join (list String message " expected " expected ", got " actual) ""))))
+
+(def excludes () ((item (Pair Bool Json)) (needle String) (message String)) (Result Unit)
+  (expect (if (string-contains (text item) needle) #f #t) message))

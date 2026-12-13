@@ -1,0 +1,85 @@
+;; Exercise the actual loopback boundary on an isolated synthetic server.
+(import "fixture.risp" origin)
+(import "std/http" http-request-response)
+(import "std/test" expect)
+(export native companion request reject reset post advance start-relay reader publisher
+        publish text entries check-snapshot)
+
+(def native () () (Map String)
+  (map-put (map-empty String) "Content-Type" "application/json"))
+
+(def companion () () (Map String)
+  (map-put (map-put (native) "Origin" (origin)) "X-Okimochi" "companion"))
+
+(def request () ((path String) (headers (Map String)) (body String) (expected U32)) (Result Json)
+  (begin
+    (let-ok response (http-request-response "POST" (string-concat (origin) path) headers body))
+    (let status (http-status response))
+    (let-ok checked (expect (string-equal (format-u32 status) (format-u32 expected))
+      (string-join (list String path "expected HTTP" (format-u32 expected) "got" (format-u32 status)) " ")))
+    (if (string-equal (format-u32 status) "200")
+      (begin
+        (let cache (json-get (http-headers response) "cache-control"))
+        (let-ok checked (expect (string-equal (json-stringify (field cache 1)) "[\"no-store\"]")
+                                "Successful POST responses must not be cached"))
+        (from-tagged (json-parse (http-body response))))
+      (ok (json-null)))))
+
+(def reject () ((path String) (headers (Map String)) (body String) (status U32)) (Result Unit)
+  (begin (let-ok checked (request path headers body status)) (ok (unit))))
+
+(def post () ((path String) (body String)) (Result Json)
+  (request path (companion) body 200))
+
+(def reset () () (Result Json)
+  (post "/fixture/reset" "{}"))
+
+(def advance () ((ms U32)) (Result Json)
+  (post "/fixture/advance" (string-join (list String "{\"ms\":" (format-u32 ms) "}") "")))
+
+(def text () ((item (Pair Bool Json))) String
+  (begin (let value (json-as-string (field item 1))) (field value 1)))
+
+(def entries () ((data Json)) (Result (List Json))
+  (begin
+    (let field-value (json-get data "events"))
+    (from-checked (json-as-array (field field-value 1)) "Expected an events array")))
+
+(def start-relay () () (Result Json)
+  (begin
+    (let-ok data (post "/context/start" "{}"))
+    (let fields (json-as-object data))
+    (let-ok checked (expect (string-equal (string-join (map-keys (field fields 1)) ",") "code,startedMs,token")
+                            "Start must return exactly code, startedMs and token"))
+    (let-ok code (regex-test "^[A-F0-9]{12}$" (text (json-get data "code"))))
+    (let-ok token (regex-test "^[a-f0-9]{64}$" (text (json-get data "token"))))
+    (let start (json-get data "startedMs"))
+    (let-ok time (regex-test "^[0-9]+$" (json-stringify (field start 1))))
+    (let-ok checked (expect code "Invalid publisher code"))
+    (let-ok checked (expect token "Invalid reader token"))
+    (let-ok checked (expect time "Missing server clock origin"))
+    (ok data)))
+
+(def reader () ((name String)) String
+  (json-stringify (json-object (map-put (map-empty Json) "token" (json-string name)))))
+
+;; The publisher credential never appears in the reader's event stream.
+(def publisher () ((code String) (fields String)) String
+  (string-join (list String "{\"code\":\"" code "\",\"version\":1,\"target\":\"game-1\",\"revision\":\"v1.0\"," fields "}") ""))
+
+(def publish () ((body String)) (Result Unit)
+  (begin
+    (let-ok ack (request "/context/publish" (native) body 200))
+    (expect (string-equal (json-stringify ack) "{\"ok\":true}") "A publisher must receive an acknowledgement only")))
+
+(def check-snapshot () ((item Json) (fields String) (previous I64)) (Result I64)
+  (begin
+    (let raw (json-get item "atMs"))
+    (let time (json-stringify (field raw 1)))
+    (let-ok ms (from-checked (parse-i64 (string-concat time "")) "Missing relay timestamp"))
+    (let-ok checked (expect (i64-ge ms previous) "Relay times must be nonnegative and ordered"))
+    (let-ok expected (json-parse (string-join (list String "{\"atMs\":" time
+      ",\"version\":1,\"target\":\"game-1\",\"revision\":\"v1.0\"," fields "}") "")))
+    (let-ok checked (expect (string-equal (json-stringify item) (json-stringify expected))
+                            "Snapshot fields and order must survive the relay without credentials"))
+    (ok ms)))

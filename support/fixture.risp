@@ -1,0 +1,21 @@
+(export origin simulate native)
+
+;; The integration runner starts a loopback fixture with synthetic inputs.
+;; No fallback to a participant's live Companion server.
+(def origin () () String
+  (begin (let env (env-get "OKIMOCHI_ORIGIN")) (field env 1)))
+
+(def native () ((mode String) (input String)) (Result Json)
+  (begin
+    (let env (env-get "OKIMOCHI_SERVER")) (let helper (field env 1))
+    (let child (run-process helper (list String mode input)))
+    (let logs (field child 1))
+    (if (is-zero (field child 0))
+      (from-tagged (json-parse (field logs 0)))
+      (err Json (field logs 1)))))
+
+(def simulate () ((input String)) Json
+  (begin
+    (match-result (native "simulate" input)
+      (ok value value)
+      (err msg (begin (eprint msg) (json-null))))))

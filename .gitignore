@@ -1,0 +1,3 @@
+.DS_Store
+*.log
+/scripts/native/target/

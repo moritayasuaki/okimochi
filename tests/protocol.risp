@@ -1,0 +1,74 @@
+(import "../src/engine.risp" evaluate)
+(import "std/test" expect)
+
+(def result () ((input String)) Json
+  (begin (let parsed (json-parse (evaluate input))) (field (field parsed 1) 0)))
+
+(def text-at () ((item (Pair Bool Json))) String
+  (begin (let s (json-as-string (field item 1))) (field s 1)))
+
+(def test-timing-leaves-action-open () () (Result Unit)
+  (begin
+    (let row (result "{\"kind\":\"movie\",\"where\":\"00:08\",\"tone\":\"Tense tone\",\"context\":{\"target\":\"film\",\"revision\":\"cut-4\",\"scene\":\"arrival\",\"object\":\"door\",\"positionMs\":38420}}"))
+    (let-ok a (expect (string-equal (text-at (json-get row "contextSource")) "timing") "A match defaults to timing"))
+    (let-ok b (expect (string-contains (text-at (json-get row "summary")) "overlapped with target “film”, revision “cut-4”, scene “arrival”, object “door”, playback position 38420 ms") "Name the matching target fields"))
+    (let-ok c (expect (string-contains (text-at (json-get row "prompt")) "00:08") "Keep the session location"))
+    (let-ok d (expect (string-contains (text-at (json-get row "prompt")) "playback position 38420 ms") "Keep the separate playback position"))
+    (let-ok e (expect (string-contains (text-at (json-get row "prompt")) "Timing alone cannot establish a cause") "Do not imply causality"))
+    (let-ok f (expect (string-equal (text-at (json-get row "source")) "voice") "Keep the original cue source"))
+    (expect (string-equal (text-at (json-get row "action")) "") "A tense tone cannot choose an action")))
+
+(def test-confirmed-preserve () () (Result Unit)
+  (begin
+    (let row (result "{\"kind\":\"game\",\"feeling\":\"Afraid\",\"quality\":\"unpleasant\",\"additional\":[{\"feeling\":\"Uncomfortable\"}],\"context\":{\"target\":\"quest\",\"object\":\"wolf\"},\"contextSource\":\"confirmed\",\"action\":\"preserve\"}"))
+    (let-ok a (expect (string-equal (text-at (json-get row "action")) "preserve") "Even an unpleasant moment can be worth preserving"))
+    (let-ok b (expect (string-equal (text-at (json-get row "contextSource")) "confirmed") "Keep the participant's selection"))
+    (let-ok c (expect (string-contains (text-at (json-get row "summary")) "participant linked this moment to target “quest”, object “wolf”") "Identify a confirmed link"))
+    (let-ok d (expect (string-contains (text-at (json-get row "summary")) "preserve the selected part") "Scope the decision to the selected part"))
+    (let-ok e (expect (string-contains (text-at (json-get row "question")) "stay intact") "Ask what to keep"))
+    (let-ok f (expect (string-contains (text-at (json-get row "prompt")) "future versions") "Plan a preservation check"))
+    (let-ok g (expect (if (string-contains (text-at (json-get row "prompt")) "If a change") #f #t) "Avoid generic change advice"))
+    (let-ok h (expect (if (string-contains (text-at (json-get row "prompt")) "change in pace") #f #t) "Avoid competing questions from additional feelings"))
+    (expect (if (string-contains (text-at (json-get row "summary")) "playback position") #f #t) "Missing playback position stays absent")))
+
+(def test-improve-at-zero () () (Result Unit)
+  (begin
+    (let row (result "{\"kind\":\"music\",\"feeling\":\"Happy\",\"context\":{\"target\":\"song\",\"positionMs\":0},\"action\":\"improve\"}"))
+    (let-ok a (expect (string-equal (text-at (json-get row "action")) "improve") "Allow improving a happy moment"))
+    (let-ok b (expect (string-contains (text-at (json-get row "summary")) "playback position 0 ms") "Zero is a valid playback position"))
+    (let-ok c (expect (string-contains (text-at (json-get row "summary")) "improve this moment") "Timing alone cannot identify which part to improve"))
+    (let-ok d (expect (string-contains (text-at (json-get row "question")) "differently") "Ask what to improve"))
+    (expect (string-contains (text-at (json-get row "prompt")) "one improvement and a way to test it") "Offer a testable improvement")))
+
+(def test-ambiguous-context () () (Result Unit)
+  (begin
+    (let row (result "{\"contextSource\":\"ambiguous\",\"context\":{\"target\":\"stale\"}}"))
+    (let-ok a (expect (string-contains (text-at (json-get row "summary")) "Several target events overlap") "Explain competing events"))
+    (let-ok b (expect (string-contains (text-at (json-get row "question")) "Which event, if any") "Clarify the match first"))
+    (let-ok c (expect (if (string-contains (text-at (json-get row "prompt")) "stale") #f #t) "Do not pick a candidate"))
+    (expect (string-equal (text-at (json-get row "contextSource")) "ambiguous") "Retain ambiguity")))
+
+(def test-declined-context () () (Result Unit)
+  (begin
+    (let row (result "{\"contextSource\":\"declined\",\"context\":{\"target\":\"stale\"},\"action\":\"preserve\"}"))
+    (let-ok a (expect (string-equal (text-at (json-get row "contextSource")) "declined") "Keep the decision to skip linking"))
+    (let-ok b (expect (string-contains (text-at (json-get row "summary")) "leave this moment unlinked") "Respect the participant's choice"))
+    (let-ok c (expect (if (string-contains (text-at (json-get row "prompt")) "stale") #f #t) "Suppress a declined match"))
+    (expect (string-contains (text-at (json-get row "prompt")) "preserve this moment") "The action still applies to the moment")))
+
+(def test-time-only () () (Result Unit)
+  (begin
+    (let row (result "{\"kind\":\"story\",\"where\":\"01:20\",\"action\":\"improve\"}"))
+    (let-ok a (expect (string-equal (text-at (json-get row "contextSource")) "") "No context needed"))
+    (let-ok b (expect (string-contains (text-at (json-get row "prompt")) "story at 01:20") "Locate the moment without a target event"))
+    (let-ok c (expect (string-contains (text-at (json-get row "summary")) "improve this moment") "Retain the time-only decision"))
+    (expect (string-equal (text-at (json-get row "emotion")) "") "Action alone cannot imply a feeling")))
+
+(def test-invalid-context-and-choice () () (Result Unit)
+  (begin
+    (let row (result "{\"contextSource\":\"confirmed\",\"context\":{\"scene\":\"stale\"},\"action\":\"delete\"}"))
+    (let negative (result "{\"context\":{\"target\":\"work\",\"positionMs\":-10},\"action\":\"open\"}"))
+    (let-ok a (expect (string-equal (text-at (json-get row "contextSource")) "") "Confirmation requires a target"))
+    (let-ok b (expect (string-equal (text-at (json-get row "action")) "") "Ignore unrecognized actions"))
+    (let-ok c (expect (string-equal (text-at (json-get negative "action")) "") "Open leaves the decision unset"))
+    (expect (if (string-contains (text-at (json-get negative "prompt")) "playback position") #f #t) "Invalid times cannot imply the start of playback")))

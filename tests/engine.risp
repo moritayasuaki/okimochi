@@ -1,0 +1,59 @@
+(import "../src/ratings.risp" evaluate rate combine)
+(import "std/test" expect)
+
+(def test-no-data () () Bool
+  (i64-equal (combine -1 -1 -1) -1))
+
+(def test-single-channel () () (Result Unit)
+  (begin
+    (let-ok a (expect (i64-equal (combine 0i64 -1 -1) 0i64) "Zero is a real score"))
+    (expect (i64-equal (combine -1 76i64 -1) 76i64) "Missing camera should have no weight")))
+
+(def test-channel-average () () Bool
+  (i64-equal (combine 22i64 79i64 -1) 51i64))
+
+(def test-direct-reaction-priority () () Bool
+  (i64-equal (combine 90i64 100i64 0i64) 0i64))
+
+(def test-rates () () (Result Unit)
+  (begin
+    (let-ok zero (expect (i64-equal (rate 1i64 0i64) 0i64) "No span, no speed"))
+    (expect (i64-equal (rate 600i64 3000i64) 200i64) "Pixels per second")))
+
+(def test-interaction-does-not-score () () (Result Unit)
+  (begin
+    (let output (evaluate "{\"ms\":3000,\"keys\":9,\"clicks\":3,\"cluster\":3,\"distance\":900,\"where\":\"bottom left\"}"))
+    (let-ok a (expect (string-contains output "\"score\":-1") "Clicks should not imply feelings"))
+    (let-ok b (expect (string-contains output "\"pace\":3") "Three keys/s"))
+    (let-ok c (expect (string-contains output "\"speed\":300") "300 pixels/s"))
+    (expect (string-contains output "target size") "Repeated clicks suggest a usability check")))
+
+(def test-ignore-invalid-ratings () () Bool
+  (string-contains (evaluate "{\"tap\":null,\"face\":-3,\"voice\":101}") "\"score\":-1"))
+
+(def test-rated-window-overrides-estimates () () (Result Unit)
+  (begin
+    (let first (evaluate "{\"kind\":\"movie\",\"voice\":20,\"where\":\"00:03\"}"))
+    (let second (evaluate (string-concat "{\"kind\":\"movie\",\"tap\":100,\"where\":\"00:04\",\"previous\":"
+                              (string-concat first "}"))))
+    (let last (evaluate (string-concat "{\"kind\":\"movie\",\"face\":5,\"where\":\"00:09\",\"previous\":"
+                              (string-concat second "}"))))
+    (let-ok a (expect (string-contains last "\"score\":100") "Only explicit taps count once present"))
+    (expect (string-contains last "\"focus\":\"00:04\"") "Focus on feedback the participant gave")))
+
+(def test-product-fairness () () Bool
+  (string-contains
+    (evaluate "{\"reports\":[{\"votes\":1,\"score\":75},{\"votes\":20,\"score\":25},{\"votes\":0,\"score\":90}]}")
+    "\"score\":50"))
+
+(def test-product-estimate-only () () (Result Unit)
+  (begin
+    (let x (evaluate "{\"reports\":[{\"score\":80},{\"score\":-1},{\"score\":40}]}"))
+    (let-ok a (expect (string-contains x "\"score\":60") "Unrated interaction-only sessions excluded"))
+    (expect (string-contains x "provisional") "Label estimates")))
+
+(def test-specific-suggestions () () (Result Unit)
+  (begin
+    (let-ok a (expect (string-contains (evaluate "{\"kind\":\"art\",\"tap\":25}") "composition") "Art review"))
+    (let-ok b (expect (string-contains (evaluate "{\"kind\":\"movie\",\"tap\":0}") "pacing") "Film review"))
+    (expect (string-contains (evaluate "{\"kind\":\"web\",\"tap\":25}") "next action") "Interface review")))

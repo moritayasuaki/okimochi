@@ -1,0 +1,73 @@
+(import "../src/engine.risp" evaluate)
+(import "../src/hierarchy.risp" field-text)
+(import "std/test" expect)
+
+(def result () ((input String)) Json
+  (begin (let parsed (json-parse (evaluate input))) (field (field parsed 1) 0)))
+
+(def test-game-input-is-not-friction () () (Result Unit)
+  (begin
+    (let game (evaluate "{\"kind\":\"game\",\"where\":\"Level 3\",\"clicks\":5,\"cluster\":5,\"returns\":3,\"keys\":6}"))
+    (let-ok a (expect (string-contains game "Review the game at Level 3") "A game prompt identifies the target"))
+    (let-ok b (expect (string-contains game "5 nearby clicks") "Retain gameplay observations"))
+    (let-ok c (expect (string-contains game "\"emotion\":\"\"") "Clicks in a game cannot establish frustration"))
+    (let-ok d (expect (string-contains game "\"relation\":\"\"") "Game inputs alone leave the relationship open"))
+    (expect (string-contains game "challenge") "Consider rewarding challenge")))
+
+(def test-target-navigation () () (Result Unit)
+  (begin
+    (let web (result "{\"kind\":\"web\",\"returns\":2,\"keys\":4}"))
+    (let story (result "{\"kind\":\"story\",\"returns\":2,\"keys\":4}"))
+    (let art (result "{\"kind\":\"art\",\"cluster\":3,\"clicks\":3}"))
+    (let-ok a (expect (string-equal (field-text web "relation") "unclear") "Preserve interface suggestions"))
+    (let-ok b (expect (string-equal (field-text story "relation") "") "Moving through a story need not imply confusion"))
+    (expect (string-equal (field-text art "emotion") "") "Repeated clicks on artwork alone leave feelings open")))
+
+(def test-challenge-can-be-rewarding () () (Result Unit)
+  (begin
+    (let game (evaluate "{\"kind\":\"game\",\"feeling\":\"Frustrated\",\"quality\":\"pleasant\"}"))
+    (let-ok a (expect (string-contains game "\"relation\":\"blocked\"") "Retain a reported feeling and its possible meaning"))
+    (let-ok b (expect (string-contains game "\"quality\":\"pleasant\"") "Challenge can be enjoyable"))
+    (expect (string-contains game "control or rule") "Distinguish challenge from usability issues")))
+
+(def test-story-and-music () () (Result Unit)
+  (begin
+    (let story (evaluate "{\"kind\":\"story\",\"feeling\":\"Sad\"}"))
+    (let music (evaluate "{\"kind\":\"music\",\"where\":\"00:43\",\"rewinds\":1}"))
+    (let-ok a (expect (string-contains story "\"relation\":\"connection\"") "Sadness may indicate connection"))
+    (let-ok b (expect (string-contains story "pacing") "Use the reader’s perspective"))
+    (let-ok c (expect (string-contains music "Review the music at 00:43") "Identify the music passage"))
+    (let-ok d (expect (string-contains music "\"relation\":\"revisit\"") "Music supports revisits"))
+    (expect (string-contains music "listener") "Ask what drew the listener back")))
+
+(def test-bookmark-only () () (Result Unit)
+  (begin
+    (let x (evaluate "{\"kind\":\"other\",\"marked\":true,\"where\":\"00:21\"}"))
+    (let-ok a (expect (string-contains x "Review the experience at 00:21") "Support arbitrary experiences"))
+    (let-ok b (expect (string-contains x "\"marked\":true") "Retain a neutral marker"))
+    (let-ok c (expect (string-contains x "\"emotion\":\"\"") "Marking does not imply a feeling"))
+    (let-ok d (expect (string-contains x "\"relation\":\"\"") "Marking does not imply a relationship"))
+    (let-ok e (expect (string-contains x "what stood out") "Invite the participant’s account"))
+    (expect (if (string-contains x "score") #f #t) "No scoring")))
+
+(def test-bookmark-and-cues () () (Result Unit)
+  (begin
+    (let x (evaluate "{\"kind\":\"game\",\"marked\":true,\"tone\":\"Subdued tone\",\"cluster\":4}"))
+    (let-ok a (expect (string-contains x "Marked moment") "Record the marker as evidence"))
+    (let-ok b (expect (string-contains x "Subdued tone") "Retain vocal cues"))
+    (let-ok c (expect (string-contains x "\"source\":\"voice\"") "Keep the original source of suggestions"))
+    (expect (string-contains x "\"emotion\":\"Sad\"") "A marker does not override co-occurring cues")))
+
+(def test-mac-activity () () (Result Unit)
+  (begin
+    (let x (evaluate "{\"kind\":\"game\",\"ms\":3000,\"macMouse\":true,\"macKeys\":true,\"screen\":2,\"xPct\":24,\"yPct\":51,\"distance\":312,\"keys\":1}"))
+    (let-ok a (expect (string-contains x "Display 2 at X 24% Y 51%") "Relative position on the sampled display"))
+    (let-ok b (expect (string-contains x "104.0 pt/s") "Pointer speed in macOS points"))
+    (let-ok c (expect (string-contains x "0.3 keys/s") "Slow keyboard activity remains visible"))
+    (expect (string-contains x "\"emotion\":\"\"") "Device activity alone does not identify feelings")))
+
+(def test-mac-keys-only () () (Result Unit)
+  (begin
+    (let x (evaluate "{\"kind\":\"web\",\"ms\":500,\"macKeys\":true,\"keys\":2}"))
+    (let-ok a (expect (string-contains x "4.0 keys/s") "Rate uses actual duration of a partial window"))
+    (expect (if (string-contains x "pt/s") #f #t) "No pointer measurement when it is off")))

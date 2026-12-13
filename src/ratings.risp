@@ -1,0 +1,216 @@
+;; One window enters, one new report comes out. No I/O, identifiers or raw events.
+(export evaluate rate combine)
+
+(def read-int () ((entry (Pair Bool Json))) I64
+  (begin
+    (let s (json-as-number (field entry 1)))
+    (let n (parse-i64 (field s 1)))
+    (field n 1)))
+
+(def read-text () ((entry (Pair Bool Json))) String
+  (begin (let s (json-as-string (field entry 1))) (field s 1)))
+
+(def number () ((n I64)) Json
+  (begin (let j (json-number (format-i64 n))) (field (field j 1) 0)))
+
+(def ratio () ((a I64) (b I64)) I64
+  (begin
+    (let half (i64-div b 2i64))
+    (let q (i64-div (i64-add a (field half 1)) b))
+    (if (i64-gt b 0i64) (field q 1) -1)))
+
+(def rate () ((amount I64) (millis I64)) I64
+  (if (i64-gt millis 0i64) (ratio (i64-mul amount 1000i64) millis) 0i64))
+
+;; A missing observation has no weight. A tap replaces both estimates.
+(def valid () ((s I64)) Bool
+  (if (i64-lt s 0i64) #f (i64-le s 100i64)))
+
+(def combine () ((face I64) (voice I64) (tap I64)) I64
+  (if (valid tap) tap
+    (if (valid face)
+      (if (valid voice) (ratio (i64-add face voice) 2i64) face)
+      (if (valid voice) voice -1))))
+
+(def reading () ((entry (Pair Bool Json))) I64
+  (begin (let value (json-as-number (field entry 1)))
+    (let parsed (parse-i64 (field value 1)))
+    (if (field parsed 0) (field parsed 1) -1)))
+
+(def priority () ((tap I64) (cluster I64) (signal I64) (active Bool)) I64
+  (if (valid tap) (if (i64-lt tap 50i64) (i64-sub 500i64 tap)
+                       (if (i64-equal tap 50i64) 330i64 280i64))
+    (if (i64-ge cluster 3i64) 400i64
+      (if (valid signal) (if (i64-lt signal 40i64) 230i64 100i64)
+        (if active 50i64 0i64)))))
+
+(def finding () ((tap I64) (cluster I64) (signal I64) (keys I64) (clicks I64)) String
+  (if (valid tap)
+    (string-join (list String "A participant rated this moment " (format-i64 tap) "/100.") "")
+    (if (i64-ge cluster 3i64)
+      (string-join (list String (format-i64 cluster) " clicks landed close together within one second.") "")
+      (if (valid signal)
+        (string-join (list String "The estimated reaction was " (format-i64 signal) "/100. Ask the participant what they felt.") "")
+        (if (i64-gt keys 0i64)
+          (string-join (list String "Keyboard activity reached " (format-i64 keys) " presses in this interval.") "")
+          (if (i64-gt clicks 0i64) "The participant clicked here." "The pointer moved through this area."))))))
+
+(def advice () ((kind String) (rank I64)) String
+  (if (i64-equal rank 0i64) "Collect a reaction before choosing what to change."
+    (if (i64-equal rank 400i64)
+      (if (string-equal kind "movie") "Check whether the player responds clearly to play and seek actions."
+        (if (string-equal kind "art") "Check whether viewers expect to zoom in for more detail."
+          "Check the target size and make the result of the first click visible immediately."))
+      (if (i64-equal rank 280i64) "Preserve what worked here. Test a variation before changing it."
+        (if (i64-le rank 100i64) "Ask what drew attention here before deciding whether a change is needed."
+          (if (string-equal kind "movie") "Try a cut with different pacing here. Compare both versions with viewers."
+            (if (string-equal kind "art") "Test a variation in contrast or composition to clarify the focal point."
+              "Make the next action easier to find and test whether people can complete it.")))))))
+
+(def score-line () ((score I64) (votes I64) (estimates I64)) String
+  (if (i64-gt votes 0i64)
+    (string-join (list String "The product score is " (format-i64 score) "/100 from "
+      (format-i64 votes) (if (i64-equal votes 1i64) " explicit rating." " explicit ratings.")) "")
+    (if (i64-gt estimates 0i64)
+      (string-join (list String "The provisional score is " (format-i64 score)
+        "/100 from " (format-i64 estimates) (if (i64-equal estimates 1i64) " unconfirmed reaction sample." " unconfirmed reaction samples.")) "")
+      "There are no rated reactions yet.")))
+
+(def prompt () ((kind String) (line String) (focus String) (evidence String) (action String)
+                (clicks I64) (presses I64) (speed I64) (pace I64)) String
+  (begin
+    (let subject (if (string-equal kind "movie") "video" (if (string-equal kind "art") "artwork" "interface")))
+    (let context (if (string-equal focus "") "" (string-join (list String "Review " focus ". " evidence " ") "")))
+    (let activity (if (i64-gt (i64-add clicks (i64-add presses speed)) 0i64)
+      (string-join (list String "The session included " (format-i64 clicks) (if (i64-equal clicks 1i64) " click and " " clicks and ")
+        (format-i64 presses) (if (i64-equal presses 1i64) " key press. " " key presses. ") "Peak window averages were " (format-i64 speed)
+        " px/s and " (format-i64 pace) " keys/s. ") "") ""))
+    (string-join (list String "Review this " subject " using a single feedback session. " line " "
+      context activity "Treat these observations as clues. Do not infer intent or emotion from interaction speed. "
+      action " Propose one specific change, an alternative explanation, and a way to test the change.") "")))
+
+(def larger () ((a I64) (b I64)) I64 (if (i64-gt a b) a b))
+
+(def update-session () ((event Json)) String
+  (begin
+    (let prior (json-get event "previous"))
+    (let old (field prior 1))
+    (let kind (read-text (json-get event "kind")))
+    (let tap (reading (json-get event "tap")))
+    (let signal (combine (reading (json-get event "face")) (reading (json-get event "voice")) tap))
+    (let estimated (if (valid tap) #f (valid signal)))
+    (let votes (i64-add (read-int (json-get old "votes")) (if (valid tap) 1i64 0i64)))
+    (let total (i64-add (read-int (json-get old "total")) (if (valid tap) tap 0i64)))
+    (let samples (i64-add (read-int (json-get old "samples")) (if estimated 1i64 0i64)))
+    (let sum (i64-add (read-int (json-get old "sum")) (if estimated signal 0i64)))
+    (let score (if (i64-gt votes 0i64) (ratio total votes) (ratio sum samples)))
+    (let ms (read-int (json-get event "ms")))
+    (let keys (read-int (json-get event "keys")))
+    (let clicks (read-int (json-get event "clicks")))
+    (let cluster (read-int (json-get event "cluster")))
+    (let distance (read-int (json-get event "distance")))
+    ;; Use at least one second for a partial window closed by a tap.
+    (let span (larger ms 1000i64))
+    (let speed (rate distance span))
+    (let pace (rate keys span))
+    (let peak (larger speed (read-int (json-get old "peak"))))
+    (let fast (larger pace (read-int (json-get old "fast"))))
+    (let presses (i64-add keys (read-int (json-get old "presses"))))
+    (let hits (i64-add clicks (read-int (json-get old "hits"))))
+    (let rank (priority tap cluster signal (i64-gt (i64-add distance (i64-add clicks keys)) 0i64)))
+    (let last (read-int (json-get old "rank")))
+    (let change (if (i64-gt rank 0i64) (i64-ge rank last) #f))
+    (let top (larger rank last))
+    (let focus (if change (read-text (json-get event "where")) (read-text (json-get old "focus"))))
+    (let evidence (if change (finding tap cluster signal keys clicks) (read-text (json-get old "evidence"))))
+    (let action (advice (string-concat kind "") top))
+    (let line (score-line score votes samples))
+    (let brief (prompt kind (string-concat line "") (string-concat focus "") (string-concat evidence "")
+                       (string-concat action "") hits presses peak fast))
+    (let m0 (map-put (map-empty Json) "score" (number score)))
+    (let m1 (map-put m0 "signal" (number signal)))
+    (let m2 (map-put m1 "votes" (number votes)))
+    (let m3 (map-put m2 "total" (number total)))
+    (let m4 (map-put m3 "samples" (number samples)))
+    (let m5 (map-put m4 "sum" (number sum)))
+    (let m6 (map-put m5 "speed" (number speed)))
+    (let m7 (map-put m6 "pace" (number pace)))
+    (let m8 (map-put m7 "presses" (number presses)))
+    (let m9 (map-put m8 "hits" (number hits)))
+    (let m10 (map-put m9 "peak" (number peak)))
+    (let m11 (map-put m10 "fast" (number fast)))
+    (let m12 (map-put m11 "rank" (number top)))
+    (let m13 (map-put m12 "focus" (json-string focus)))
+    (let m14 (map-put m13 "evidence" (json-string evidence)))
+    (let m15 (map-put m14 "action" (json-string action)))
+    (let m16 (map-put m15 "summary" (json-string line)))
+    (json-stringify (json-object (map-put m16 "prompt" (json-string brief))))))
+
+;; Each session contributes its mean once. Never pool passive samples with
+;; participant ratings and never give longer recordings disproportionate weight.
+(def include-session () ((acc Json) (row Json)) Json
+  (begin
+    (let score (reading (json-get row "score")))
+    (let direct (if (valid score) (i64-gt (read-int (json-get row "votes")) 0i64) #f))
+    (let estimate (if direct #f (valid score)))
+    (let count (i64-add (read-int (json-get acc "count")) 1i64))
+    (let votes (i64-add (read-int (json-get acc "votes")) (if direct 1i64 0i64)))
+    (let total (i64-add (read-int (json-get acc "total")) (if direct score 0i64)))
+    (let samples (i64-add (read-int (json-get acc "samples")) (if estimate 1i64 0i64)))
+    (let sum (i64-add (read-int (json-get acc "sum")) (if estimate score 0i64)))
+    (let old (read-int (json-get acc "rank")))
+    (let rank (read-int (json-get row "rank")))
+    (let best (if (i64-gt rank old) row acc))
+    (let focus (read-text (json-get best "focus")))
+    (let evidence (read-text (json-get best "evidence")))
+    (let m0 (map-put (map-empty Json) "count" (number count)))
+    (let m1 (map-put m0 "rank" (number (larger old rank))))
+    (let m2 (map-put m1 "votes" (number votes)))
+    (let m3 (map-put m2 "total" (number total)))
+    (let m4 (map-put m3 "samples" (number samples)))
+    (let m5 (map-put m4 "sum" (number sum)))
+    (let m6 (map-put m5 "focus" (json-string focus)))
+    (json-object (map-put m6 "evidence" (json-string evidence)))))
+
+(def product () ((kind String) (rows (List Json))) String
+  (begin
+    (let stats (list-fold rows (json-null) (fn-val include-session)))
+    (let count (read-int (json-get stats "count")))
+    (let votes (read-int (json-get stats "votes")))
+    (let samples (read-int (json-get stats "samples")))
+    (let direct (i64-gt votes 0i64))
+    (let score (if direct (ratio (read-int (json-get stats "total")) votes)
+                    (ratio (read-int (json-get stats "sum")) samples)))
+    (let rank (read-int (json-get stats "rank")))
+    (let focus (read-text (json-get stats "focus")))
+    (let evidence (read-text (json-get stats "evidence")))
+    (let action (advice kind rank))
+    (let line (string-join (list String "Of " (format-i64 count)
+      (if (i64-equal count 1i64) " session, " " sessions, ")
+      (format-i64 votes) " had direct ratings and " (format-i64 samples) " had estimates only. "
+      (if (valid score)
+        (string-join (list String (if direct "The mean of the rated sessions is " "The provisional estimate is ")
+          (format-i64 score) "/100.") "")
+        "There is no score yet.")) ""))
+    (let brief (string-join (list String "Review these product feedback sessions. " (string-concat line "")
+      (if (string-equal focus "") "" (string-join (list String " One moment to check is " (string-concat focus "")
+        ". " (string-concat evidence "")) ""))
+      " " (string-concat action "") " Treat this moment as one observation. Suggest a concrete revision and a test for it.") ""))
+    (let m0 (map-put (map-empty Json) "score" (number score)))
+    (let m1 (map-put m0 "votes" (number votes)))
+    (let m2 (map-put m1 "samples" (number samples)))
+    (let m3 (map-put m2 "focus" (json-string focus)))
+    (let m4 (map-put m3 "evidence" (json-string evidence)))
+    (let m5 (map-put m4 "action" (json-string action)))
+    (let m6 (map-put m5 "summary" (json-string line)))
+    (json-stringify (json-object (map-put m6 "prompt" (json-string brief))))))
+
+(def evaluate () ((input String)) String
+  (begin
+    (let parsed (json-parse input))
+    (let event (field (field parsed 1) 0))
+    (let rows (json-get event "reports"))
+    (if (field rows 0)
+      (begin (let entries (json-as-array (field rows 1)))
+             (product (read-text (json-get event "kind")) (field entries 1)))
+      (update-session event))))

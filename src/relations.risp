@@ -1,0 +1,141 @@
+;; This is a relation, not a list of one-to-one definitions. The same
+;; feeling can have different meanings, and the same situation can evoke
+;; different feelings. The first feeling is a tentative reverse suggestion.
+(import "hierarchy.risp" profile field-text)
+(export catalog relation-for preferred-relation feelings-for definition member)
+
+(def link () ((id String) (title String) (summary String) (ask String) (feelings (List String))) Json
+  (begin
+    (let a (map-put (map-empty Json) "id" (json-string id)))
+    (let b (map-put a "title" (json-string title)))
+    (let c (map-put b "summary" (json-string summary)))
+    (let d (map-put c "question" (json-string ask)))
+    (json-object (map-put d "feelings" (json-array
+      (list-map feelings (lambda ((s String)) Json (json-string s))))))))
+
+(def catalog () () (List Json)
+  (list Json
+    (link "blocked" "Blocked goal" "Something is getting in the way of what I want to do."
+      "What was the person trying to do, and where did progress stop?"
+      (list String "Frustrated" "Angry" "Confused"))
+    (link "unclear" "Unclear meaning" "I cannot tell what this means or what comes next."
+      "Which detail could make the next step or the meaning easier to understand?"
+      (list String "Confused" "Worried" "Curious"))
+    (link "boundary" "Crossed boundary" "This feels unfair or crosses a boundary for me."
+      "Where might the person need more choice or control?"
+      (list String "Angry" "Frustrated" "Uncomfortable"))
+    (link "risk" "Something at risk" "I might lose something that matters to me."
+      "What feels at stake, and would a preview or a way back help?"
+      (list String "Worried" "Afraid" "Tense" "Anxious"))
+    (link "discovery" "Drawn to explore" "Something here makes me want to know more."
+      "What invited exploration, and what could reward it?"
+      (list String "Curious" "Surprised" "Delighted" "Interested"))
+    (link "revisit" "Worth revisiting" "I want to experience this part again."
+      "What brought the person back to this part? Was it curiosity, confusion or a personal connection?"
+      (list String "Curious" "Confused" "Moved" "Happy"))
+    (link "unexpected" "Unexpected turn" "This is different from what I expected."
+      "What created the expectation, and was the surprise welcome?"
+      (list String "Surprised" "Confused" "Delighted" "Tense"))
+    (link "fulfilled" "Goal met" "This gives me what I was hoping for."
+      "What helped the person get the outcome they wanted?"
+      (list String "Happy" "Relieved" "Delighted" "Joyful" "Satisfied"))
+    (link "extra" "Beyond expectations" "I found more here than I hoped for."
+      "What made the experience especially rewarding?"
+      (list String "Delighted" "Happy" "Surprised"))
+    (link "connection" "Personal connection" "This reminds me of something important to me."
+      "Which detail made a personal connection, and how could it be preserved?"
+      (list String "Moved" "Sad" "Happy" "Love"))
+    (link "loss" "Something missing" "Something I care about is missing or gone."
+      "What did the person miss, and was that absence intentional?"
+      (list String "Sad" "Disappointed" "Frustrated"))
+    (link "avoid" "Wanting distance" "I want to step away from this."
+      "What might the person want to avoid, and how can they choose?"
+      (list String "Uncomfortable" "Disgusted" "Afraid"))
+    (link "ease" "At ease" "I feel at home with how this works or unfolds."
+      "What makes this part feel natural?"
+      (list String "Calm" "Relieved" "Happy" "Peaceful"))
+    (link "reject" "Something repels me" "Something here feels harmful or unacceptable to me."
+      "What might the person want to avoid or have control over?"
+      (list String "Disgusted" "Uncomfortable" "Angry"))
+    (link "uncertain" "Uncertain outcome" "Something could go wrong and I cannot tell what will happen."
+      "What information could help the person anticipate the outcome?"
+      (list String "Anxious" "Worried" "Tense"))
+    (link "vigilance" "On guard" "I need to stay alert to what happens next."
+      "Is this tension part of the experience, or would a clearer signal help?"
+      (list String "Tense" "Afraid" "Anxious"))
+    (link "enough" "Enough" "I have what I need. I can stop here."
+      "What made this a good stopping point, and how can we preserve it without pushing for more?"
+      (list String "Satisfied" "Calm" "Happy"))
+    (link "safe" "Safe surroundings" "I feel safe here and can let my guard down."
+      "What makes this feel safe, and how can we preserve it?"
+      (list String "Peaceful" "Calm" "Trust"))
+    (link "resolved" "Risk has passed" "Something I was worried about is over."
+      "What sign told the person the risk had passed?"
+      (list String "Relieved" "Peaceful" "Happy"))
+    (link "attainable" "Within reach" "Something I want seems within reach."
+      "What feels worth pursuing, and how much choice does the person have?"
+      (list String "Desire" "Interested" "Curious"))
+    (link "shortfall" "Below expectations" "What happened falls short of what I hoped for."
+      "Where did the experience diverge from what was promised?"
+      (list String "Disappointed" "Sad" "Frustrated"))
+    (link "adjust" "Need for adjustment" "Something about my surroundings does not suit me."
+      "Could a change in pace, intensity or control make this more comfortable?"
+      (list String "Uncomfortable" "Tense" "Frustrated"))
+    (link "love" "Deep attachment" "Someone or something here is precious to me."
+      "What inspired that attachment, and what should stay intact?"
+      (list String "Love" "Moved" "Grateful"))
+    (link "mercy" "Choosing restraint" "I could cause harm or impose a penalty and want to spare someone."
+      "Where does the experience give people a choice to show restraint?"
+      (list String "Mercy" "Compassion"))
+    (link "suffering" "Another’s suffering" "Someone else is hurting and I want to help."
+      "What made another person’s needs visible, and is there a way to help?"
+      (list String "Compassion" "Sad" "Moved"))
+    (link "benefit" "Receiving help" "Someone has done something that helped me."
+      "What made the support meaningful, and can the person acknowledge it?"
+      (list String "Grateful" "Relieved" "Moved"))
+    (link "reliance" "Dependable support" "I can count on someone or something here."
+      "What earned that trust, and how can the experience live up to it?"
+      (list String "Trust" "Calm" "Peaceful"))
+    (link "distance" "Missing connection" "I want a connection that I do not have here."
+      "What kind of connection is missing, and would an invitation help?"
+      (list String "Lonely" "Sad" "Disappointed"))
+    (link "engaging" "Holding my attention" "I keep finding something worth paying attention to."
+      "What sustains attention, and how can we preserve it?"
+      (list String "Interested" "Curious" "Delighted" "Wonder" "Moved"))
+    (link "awe" "Beyond understanding" "This goes beyond what I can take in all at once."
+      "What invited contemplation, and is there space to take it in?"
+      (list String "Wonder" "Surprised" "Moved"))
+    (link "repetition" "Little stimulation" "There is too little here to hold my attention."
+      "Where could the person change the pace, skip ahead or try something else?"
+      (list String "Bored" "Disappointed" "Frustrated"))
+    (link "neutral" "Little connection" "This does not seem to matter much to me."
+      "Was a stronger connection needed here?"
+      (list String "Neutral" "Disappointed"))))
+
+(def definition () ((id String)) Json
+  (begin
+    (let rows (list-filter (catalog) (lambda ((row Json)) Bool (string-equal (field-text row "id") id))))
+    (list-get-or rows 0 (json-null))))
+
+(def feelings-for () ((id String)) (List String)
+  (begin
+    (let row (definition id))
+    (let f (json-get row "feelings"))
+    (let entries (json-as-array (field f 1)))
+    (list-map (field entries 1) (lambda ((j Json)) String
+      (begin (let s (json-as-string j)) (field s 1))))))
+
+(def member () ((value String) (options (List String))) Bool
+  (list-fold options #f (lambda ((found Bool) (item String)) Bool
+    (if found #t (string-equal value item)))))
+
+(def preferred-relation () ((feeling String) (kind String) (default-id String)) String
+  (begin
+    (let expressive (member (string-concat kind "") (list String "movie" "art" "story" "music")))
+    (let connected (if (string-equal kind "game") (string-equal feeling "Sad")
+      (if expressive (member (string-concat feeling "") (list String "Sad" "Happy")) #f)))
+    (if (string-equal feeling "Neutral") "neutral"
+      (if connected "connection" default-id))))
+
+(def relation-for () ((feeling String) (kind String)) String
+  (preferred-relation (string-concat feeling "") kind (field-text (profile feeling) "relation")))

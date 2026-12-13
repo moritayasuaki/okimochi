@@ -1,0 +1,71 @@
+;; Layers describe the scope of a relationship. A tendency is a possibility,
+;; separate from any observed action. Neutral and unknown have no layer.
+(export hierarchy profile field-text array-at)
+
+(def field-text () ((row Json) (key String)) String
+  (begin (let val (json-get row key)) (let s (json-as-string (field val 1))) (field s 1)))
+
+(def array-at () ((row Json) (key String)) (List Json)
+  (begin (let val (json-get row key)) (let xs (json-as-array (field val 1))) (field xs 1)))
+
+(def entry () ((feeling String) (relation String) (tendency String)) Json
+  (begin
+    (let a (map-put (map-empty Json) "feeling" (json-string feeling)))
+    (let b (map-put a "relation" (json-string relation)))
+    (json-object (map-put b "tendency" (json-string tendency)))))
+
+(def layer () ((id String) (title String) (question String) (entries (List Json))) Json
+  (begin
+    (let a (map-put (map-empty Json) "id" (json-string id)))
+    (let b (map-put a "title" (json-string title)))
+    (let c (map-put b "question" (json-string question)))
+    (json-object (map-put c "entries" (json-array entries)))))
+
+(def hierarchy () () (List Json)
+  (list Json
+    (layer "protection" "Protection" "What feels at risk?" (list Json
+      (entry "Angry" "boundary" "push back or set a limit")
+      (entry "Afraid" "risk" "step away or seek safety")
+      (entry "Frustrated" "blocked" "try again or find another way")
+      (entry "Disgusted" "reject" "reject or avoid what feels harmful")
+      (entry "Anxious" "uncertain" "prepare for what could go wrong")
+      (entry "Tense" "vigilance" "stay alert")
+      (entry "Worried" "risk" "check what is at stake")))
+    (layer "regulation" "Regulation" "Do I have what I need?" (list Json
+      (entry "Satisfied" "enough" "stop taking more or pressing for change")
+      (entry "Peaceful" "safe" "relax or rest")
+      (entry "Relieved" "resolved" "release tension and move on")
+      (entry "Joyful" "fulfilled" "celebrate or share the moment")
+      (entry "Desire" "attainable" "move closer to something I want")
+      (entry "Disappointed" "shortfall" "reconsider expectations or try another option")
+      (entry "Uncomfortable" "adjust" "change position or adjust the surroundings")
+      (entry "Calm" "ease" "continue at a comfortable pace")
+      (entry "Happy" "fulfilled" "enjoy or repeat the experience")))
+    (layer "connection" "Connection and care" "Who or what matters to me?" (list Json
+      (entry "Love" "love" "nurture or protect what matters")
+      (entry "Mercy" "mercy" "hold back to spare someone harm")
+      (entry "Compassion" "suffering" "help or comfort someone")
+      (entry "Grateful" "benefit" "thank someone or give back")
+      (entry "Trust" "reliance" "rely on someone or share responsibility")
+      (entry "Sad" "loss" "grieve or reconnect")
+      (entry "Lonely" "distance" "seek connection")
+      (entry "Moved" "connection" "reflect on or remember the moment")))
+    (layer "exploration" "Exploration and understanding" "What can I discover?" (list Json
+      (entry "Curious" "discovery" "investigate or try something new")
+      (entry "Surprised" "unexpected" "pause and revisit expectations")
+      (entry "Confused" "unclear" "look for an explanation")
+      (entry "Interested" "engaging" "keep paying attention")
+      (entry "Wonder" "awe" "pause and contemplate")
+      (entry "Bored" "repetition" "seek a change of pace")
+      (entry "Delighted" "extra" "explore further or share the discovery")))))
+
+(def profile () ((feeling String)) Json
+  (list-fold (hierarchy) (json-null) (lambda ((found Json) (group Json)) Json
+    (begin
+      (let id (json-get group "id"))
+      (let matches (list-filter (array-at group "entries")
+        (lambda ((row Json)) Bool (string-equal (field-text row "feeling") feeling))))
+      (let obj (json-as-object (list-get-or matches 0 (json-null))))
+      (if (field obj 0)
+        (json-object (map-put (field obj 1) "layer" (field id 1)))
+        found)))))

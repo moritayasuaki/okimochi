@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Okimochi · Widget demo</title><link rel="stylesheet" href="./style.css">
+<link rel="icon" href="./logo.svg">
+<style>main.panel.prose{margin:10vh auto;padding:28px;}main{width:min(92%,640px)}#choices{flex-wrap:wrap;margin-top:20px}#search{width:100%;padding:12px;border:1px solid #ccc8d8;border-radius:10px;background:white}#response{margin-top:28px}</style>
+</head>
+<body>
+<main class="panel prose">
+<canvas id="scene" style="width:100%;aspect-ratio:3;object-fit:cover;border-radius:14px;margin-bottom:15px"></canvas>
+<a href="./#embed" class="purple">← Back to Connect</a>
+<div class="page-title"><h1>Find a trail</h1></div>
+<p>Open Give feedback and enable scene and object IDs to try the connection. Start feedback, search for a hike, select a trail and mark a moment. Stop and choose Review to confirm the trail and choose what to preserve or improve. Sharing is optional.</p>
+<input id="search" data-okimochi-area="Trail search" type="search" placeholder="Search trails" aria-label="Search trails">
+<div class="actions" id="choices"></div>
+<p id="selection"></p>
+<section id="response" aria-live="polite"></section>
+</main>
+<script type="module">
+import {download} from './report.js'
+import {createFilm} from './drift.js'
+createFilm(document.getElementById('scene'))(10)
+const search=document.getElementById('search')
+// Publish a complete snapshot using only fixed IDs. Search text stays here.
+let connected=false
+function publish(object){
+  if(!connected)return
+  const detail={version:1,scene:'trail-list'}
+  if(object)detail.object=object
+  window.dispatchEvent(new CustomEvent('okimochi:context',{detail}))
+}
+window.addEventListener('okimochi:ready',({detail})=>{
+  if(detail?.version!==1 || detail.target!=='trailfinder')return
+  connected=true
+  publish()
+})
+window.addEventListener('okimochi:closed',({detail})=>{
+  if(detail?.version===1 && detail.target==='trailfinder')connected=false
+})
+search.onfocus=()=>publish('trail-search')
+
+function render(){
+  const choices=document.getElementById('choices')
+  choices.replaceChildren()
+  for(const [id,name,len] of [['lake-loop','Lake Loop',3],['pine-ridge','Pine Ridge',5],['sunset-pass','Sunset Pass',9]]) {
+    if (!name.toLowerCase().includes(search.value.trim().toLowerCase())) continue
+    const button=document.createElement('button')
+    button.className='outline'
+    button.dataset.okimochiArea=name
+    button.textContent=name
+    button.onclick=()=>{
+      document.getElementById('selection').textContent=name+' · '+len+' km'
+      publish(id)
+    }
+    choices.append(button)
+  }
+  if(!choices.children.length) choices.textContent='No trails found.'
+}
+search.oninput=render;render()
+window.addEventListener('okimochi:report',({detail})=>{
+  const output=document.getElementById('response')
+  output.innerHTML='<h2>Feedback received</h2><p></p><button class="primary">Download report</button>'
+  output.querySelector('p').textContent='The demo received your report. Download it to open in Okimochi Review.'
+  output.querySelector('button').onclick=()=>download(detail)
+})
+</script>
+<script type="module" src="./embed.js" data-okimochi-target="trailfinder" data-okimochi-revision="v1"></script>
+</body></html>

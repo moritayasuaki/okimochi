@@ -1,0 +1,243 @@
+(import "std/http" http-request-response)
+(import "std/test" expect)
+(import "../support/fixture.risp" origin)
+(import "../support/http.risp" native companion request reject reset post advance
+        start-relay reader publisher publish text entries check-snapshot)
+
+;; These tests only run against the isolated synthetic integration fixture.
+(def require-browser () ((path String) (body String)) (Result Unit)
+  (begin
+    (let headers (list (Map String)
+        (map-put (companion) "Origin" "https://example.org")
+        (map-put (companion) "Host" "example.org")
+        (map-put (companion) "Sec-Fetch-Site" "cross-site")
+        (map-put (companion) "X-Okimochi" "")
+        (map-put (companion) "Content-Type" "text/plain")
+        (native)))
+    (list-fold headers (ok (unit))
+      (lambda ((prior (Result Unit)) (header (Map String))) (Result Unit)
+        (begin (let-ok checked prior)
+               (reject (string-concat path "") header (string-concat body "") 403))))))
+
+(def keys-only () () String
+  "{\"mouse\":false,\"keys\":true,\"background\":false}")
+
+(def test-activity-rejects-untrusted-requests () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let-ok checked (require-browser "/activity/start" (keys-only)))
+    (reject "/activity/start" (companion) "{\"mouse\":false,\"keys\":false,\"background\":false}" 400)))
+
+(def test-activity-exclusive-lifetime () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let-ok session (post "/activity/start" (keys-only)))
+    (let-ok checked (reject "/activity/start" (companion) (keys-only) 409))
+    (let-ok checked (reject "/activity/window" (companion) (reader "wrong") 403))
+    (let-ok sample (post "/activity/window" (json-stringify session)))
+    (let fields (json-as-object sample))
+    (let-ok checked (expect (string-equal (string-join (map-keys (field fields 1)) ",") "keys,ms")
+                            "A key-only interval must contain only duration and count"))
+    (let presses (json-get sample "keys"))
+    (let-ok checked (expect (string-equal (json-stringify (field presses 1)) "4") "First synthetic count"))
+    (let-ok final (post "/activity/stop" (json-stringify session)))
+    (let last (json-get final "keys"))
+    (let-ok checked (expect (string-equal (json-stringify (field last 1)) "2") "Final synthetic count"))
+    (let-ok checked (reject "/activity/window" (companion) (json-stringify session) 403))
+    (let-ok again (post "/activity/start" (keys-only)))
+    (ok (unit))))
+
+(def test-activity-expiry () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let-ok session (post "/activity/start" (keys-only)))
+    (let-ok moved (advance 12001))
+    (let-ok checked (reject "/activity/window" (companion) (json-stringify session) 403))
+    (let-ok bg (post "/activity/start" "{\"mouse\":true,\"keys\":false,\"background\":true}"))
+    (let-ok moved (advance 15000))
+    (let-ok interval (post "/activity/window" (json-stringify bg)))
+    (let-ok moved (advance 75001))
+    (reject "/activity/window" (companion) (json-stringify bg) 403)))
+
+(def test-activity-unavailable () () (Result Unit)
+  (begin
+    (let-ok ready (post "/fixture/reset" "{\"available\":false}"))
+    (reject "/activity/start" (companion) (keys-only) 503)))
+
+(def test-relay-discovery-without-activity () () (Result Unit)
+  (begin
+    (let-ok ready (post "/fixture/reset" "{\"available\":false}"))
+    (let-ok response (http-request-response "HEAD" (string-concat (origin) "/") (map-empty String) ""))
+    (let-ok checked (expect (string-equal (format-u32 (http-status response)) "200") "HEAD / failed"))
+    (let context (json-get (http-headers response) "x-okimochi-context"))
+    (let activity (json-get (http-headers response) "x-okimochi-activity"))
+    (let-ok checked (expect (string-equal (json-stringify (field context 1)) "[\"1\"]")
+                            "Context relay should be independent of Mac activity"))
+    (expect (if (field activity 0) #f #t) "Disabled desktop activity was advertised")))
+
+(def test-relay-ordered-drain-and-final-stop () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let-ok session (start-relay))
+    (let-ok checked (reject "/context/start" (companion) "{}" 409))
+    (let code (text (json-get session "code")))
+    (let token (reader (text (json-get session "token"))))
+    (let scene "\"scene\":\"forest\",\"positionMs\":0")
+    (let object "\"object\":\"key_1\"")
+    (let position "\"positionMs\":604800000")
+    (let clear "\"clear\":true")
+    (let-ok sent (publish (publisher (string-concat code "") (string-concat scene ""))))
+    (let-ok sent (publish (publisher (string-concat code "") (string-concat object ""))))
+    (let-ok sent (publish (publisher (string-concat code "") (string-concat position ""))))
+    (let-ok sent (publish (publisher (string-concat code "") (string-concat clear ""))))
+    (let-ok first (post "/context/window" (string-concat token "")))
+    (let-ok events (entries first))
+    (let-ok checked (expect (string-equal (format-u32 (list-len events)) "4") "Expected four queued snapshots"))
+    (let-ok a (check-snapshot (list-get-or events 0 (json-null)) scene 0i64))
+    (let-ok b (check-snapshot (list-get-or events 1 (json-null)) object a))
+    (let-ok c (check-snapshot (list-get-or events 2 (json-null)) position b))
+    (let-ok d (check-snapshot (list-get-or events 3 (json-null)) clear c))
+    (let-ok second (post "/context/window" (string-concat token "")))
+    (let-ok checked (expect (string-equal (json-stringify second) "{\"events\":[]}") "A drain consumes the queue"))
+    (let-ok sent (publish (publisher (string-concat code "") "\"scene\":\"end\"")))
+    (let-ok final (post "/context/stop" (string-concat token "")))
+    (let-ok rest (entries final))
+    (let-ok checked (expect (string-equal (format-u32 (list-len rest)) "1") "Final drain must be returned at stop"))
+    (let-ok end (check-snapshot (list-get-or rest 0 (json-null)) "\"scene\":\"end\"" d))
+    (let old (publisher code "\"scene\":\"late\""))
+    (let-ok checked (reject "/context/publish" (native) (string-concat old "") 403))
+    (let-ok again (start-relay))
+    (let-ok checked (reject "/context/window" (companion) token 403))
+    (reject "/context/publish" (native) old 403)))
+
+(def test-relay-origin-and-credential-boundaries () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let-ok checked (require-browser "/context/start" "{}"))
+    (let-ok session (start-relay))
+    (let code (text (json-get session "code")))
+    (let token (text (json-get session "token")))
+    (let snapshot (publisher (string-concat code "") "\"scene\":\"forest\""))
+    (let headers (list (Map String)
+        (companion)
+        (map-put (native) "Host" "example.org")
+        (map-put (native) "Origin" "null")
+        (map-put (native) "Sec-Fetch-Site" "same-origin")
+        (map-put (native) "Content-Type" "text/plain")
+        (map-put (native) "Transfer-Encoding" "chunked")))
+    (let-ok checked
+      (list-fold headers (ok (unit))
+        (lambda ((prior (Result Unit)) (h (Map String))) (Result Unit)
+          (begin (let-ok checked prior)
+                 (reject "/context/publish" h (string-concat snapshot "") 403)))))
+    (let-ok checked
+      (list-fold (list String "/context/window" "/context/stop") (ok (unit))
+        (lambda ((prior (Result Unit)) (action String)) (Result Unit)
+          (begin
+            (let-ok checked prior)
+            (let-ok checked (reject (string-concat action "") (native) (reader (string-concat token "")) 403))
+            (let-ok checked (reject (string-concat action "") (companion) (reader (string-concat code "")) 403))
+            (reject action (companion)
+              (string-join (list String "{\"token\":\"" (string-concat token "") "\",\"extra\":true}") "") 403)))))
+    (let-ok checked (reject "/context/publish" (native) (publisher (text (json-get session "token")) "\"scene\":\"bad\"") 403))
+    (let-ok checked (reject "/context/publish" (native) (publisher "bad" "\"scene\":\"bad\"") 403))
+    (let-ok checked (reject "/context/publish" (native) (publisher "é" "\"scene\":\"bad\"") 403))
+    (let-ok checked (reject "/context/publish" (native) "{\"code\":null}" 403))
+    (let-ok report (post "/context/window" (reader (text (json-get session "token")))))
+    (expect (string-equal (json-stringify report) "{\"events\":[]}") "Unauthorized events cannot reach review")))
+
+(def test-relay-invalid-content-length () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let h (map-put (companion) "Content-Length" "+2"))
+    (let duplicate (map-put (map-put (companion) "Content-Length" "2") "content-length" "2"))
+    (let-ok checked (reject "/context/start" h "{}" 400))
+    (let-ok checked (reject "/context/start" duplicate "{}" 403))
+    (let-ok session (start-relay))
+    (ok (unit))))
+
+(def coded () ((code String) (fields String)) String
+  (string-join (list String "{\"code\":\"" code "\"," fields "}") ""))
+
+(def test-relay-allowlist-and-target-lock () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let-ok session (start-relay))
+    (let code (text (json-get session "code")))
+    (let limit "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.")
+    (let bytes (string-join (list-map (string-split "000000000000000" "0")
+                       (lambda ((piece String)) String "                                                                ")) ""))
+    (let-ok checked (reject "/context/publish" (native) "[]" 400))
+    (let-ok checked (reject "/context/publish" (native) "{" 400))
+    (let-ok checked (reject "/context/publish" (native) "{\"code\":1,\"code\":2}" 400))
+    (let-ok checked (reject "/context/publish" (native) (string-concat "{}" bytes) 400))
+    (let invalid (list String
+      "\"version\":1,\"target\":\"a\""
+      "\"version\":true,\"target\":\"a\",\"scene\":\"b\""
+      "\"version\":2,\"target\":\"a\",\"scene\":\"b\""
+      "\"version\":1,\"target\":\"\",\"scene\":\"b\""
+      "\"version\":1,\"target\":\"a\",\"scene\":\"b\",\"revision\":null"))
+    (let-ok checked
+      (list-fold invalid (ok (unit))
+        (lambda ((prior (Result Unit)) (fields String)) (Result Unit)
+          (begin
+            (let-ok checked prior)
+            (reject "/context/publish" (native) (coded (string-concat code "") fields) 400)))))
+    (let auth (text (json-get session "code")))
+    (let extra (list String
+      "\"clear\":false" "\"clear\":true,\"object\":\"x\""
+      "\"scene\":\"x\",\"atMs\":0" "\"scene\":\"a/b\"" "\"scene\":\"-bad\""
+      "\"scene\":\"世界\"" (string-join (list String "\"scene\":\"" (string-concat limit "") "a\"") "")
+      "\"object\":[\"x\"]" "\"scene\":\"x\",\"text\":\"private\""
+      "\"positionMs\":true" "\"positionMs\":-1" "\"positionMs\":604800001"
+      "\"positionMs\":0.5" "\"positionMs\":\"1\"" "\"positionMs\":null"))
+    (let-ok checked
+      (list-fold extra (ok (unit))
+        (lambda ((prior (Result Unit)) (fields String)) (Result Unit)
+          (begin
+            (let-ok checked prior)
+            (reject "/context/publish" (native) (publisher (string-concat auth "") fields) 400)))))
+    (let-ok sent (publish (coded (text (json-get session "code"))
+      (string-join (list String "\"version\":1,\"target\":\"art\",\"revision\":\"v1.0\",\"scene\":\"" limit "\"") ""))))
+    (let-ok checked (reject "/context/publish" (native)
+      (publisher (text (json-get session "code")) "\"scene\":\"other\"") 409))
+    (let-ok checked (reject "/context/publish" (native)
+      (coded (text (json-get session "code")) "\"version\":1,\"target\":\"art\",\"revision\":\"v2\",\"clear\":true") 409))
+    (let-ok result (post "/context/stop" (reader (text (json-get session "token")))))
+    (let-ok events (entries result))
+    (expect (string-equal (format-u32 (list-len events)) "1") "Only one valid event should survive")))
+
+(def test-relay-only-companion-renews-lease () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let-ok session (start-relay))
+    (let token (reader (text (json-get session "token"))))
+    (let snapshot (publisher (text (json-get session "code")) "\"scene\":\"market\""))
+    (let-ok moved (advance 50000))
+    (let-ok sent (publish (string-concat snapshot "")))
+    (let-ok received (post "/context/window" (string-concat token "")))
+    ;; 100 seconds from start, 50 since the reader's last drain.
+    (let-ok moved (advance 50000))
+    (let-ok sent (publish (string-concat snapshot "")))
+    ;; 80 seconds since the drain. A write cannot renew the reader's lease.
+    (let-ok moved (advance 30000))
+    (let-ok checked (reject "/context/publish" (native) snapshot 403))
+    (let-ok checked (reject "/context/window" (companion) token 403))
+    (let-ok fresh (start-relay))
+    (let-ok empty (post "/context/stop" (reader (text (json-get fresh "token")))))
+    (expect (string-equal (json-stringify empty) "{\"events\":[]}") "Expiry must discard undrained data")))
+
+(def test-relay-cap-survives-drains () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let-ok session (start-relay))
+    (let token (reader (text (json-get session "token"))))
+    (let-ok filled (post "/fixture/fill" "{\"count\":2000}"))
+    (let-ok drained (post "/context/window" (string-concat token "")))
+    (let-ok events (entries drained))
+    (let-ok checked (expect (string-equal (format-u32 (list-len events)) "2000") "Expected the entire session allowance"))
+    (let extra (coded (text (json-get session "code")) "\"version\":1,\"target\":\"game-1\",\"scene\":\"another\""))
+    (let-ok checked (reject "/context/publish" (native) extra 429))
+    (let-ok stopped (post "/context/stop" token))
+    (expect (string-equal (json-stringify stopped) "{\"events\":[],\"overflow\":true}")
+            "Report overflow even when the queue was drained earlier")))

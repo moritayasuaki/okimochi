@@ -1,0 +1,28 @@
+;; Run "risp examples/publish.risp bridge gate" and enter the one-session
+;; code on standard input. Use your own fixed target and revision in an app.
+(import "std/http" http-post-json-response http-success)
+
+(def snapshot () ((code String) (scene String) (object String)) Json
+  (begin
+    (let v (json-number "1"))
+    (let a (map-put (map-empty Json) "version" (field (field v 1) 0)))
+    (let b (map-put a "code" (json-string code)))
+    (let c (map-put b "target" (json-string "garden")))
+    (let d (map-put c "revision" (json-string "2.1")))
+    (let e (map-put d "scene" (json-string scene)))
+    (json-object (map-put e "object" (json-string object)))))
+
+(def main () ((scene String) (object String)) (Result Unit)
+  (begin
+    (eprint "Enter the one-session code and press Return.")
+    (let line (next-line))
+    (let code (string-trim (field line 1)))
+    (if (string-equal (string-concat code "") "")
+      (err Unit "A pairing code is required.")
+      (begin
+        (let-ok response (http-post-json-response "http://127.0.0.1:4280/context/publish"
+          (snapshot code scene object)))
+        (let status (http-status response))
+        (if (http-success status)
+          (ok (print (http-body response)))
+          (err Unit (string-concat "Snapshot rejected with HTTP " (format-u32 status))))))))

@@ -1,0 +1,360 @@
+;; The two sides of a moment are independent. Neither a camera output nor
+;; an activity pattern can confirm another person's inner experience.
+(import "hierarchy.risp" hierarchy profile array-at field-text)
+(import "relations.risp" catalog member definition feelings-for preferred-relation)
+(export evaluate interpret)
+
+(def integer () ((e (Pair Bool Json))) I64
+  (begin (let s (json-as-number (field e 1))) (let n (parse-i64 (field s 1)))
+    (if (i64-gt (field n 1) 0i64) (field n 1) 0i64)))
+
+(def word-at () ((e (Pair Bool Json))) String
+  (begin (let s (json-as-string (field e 1))) (field s 1)))
+
+(def number () ((n I64)) Json
+  (begin (let j (json-number (format-i64 n))) (field (field j 1) 0)))
+
+(def per-second () ((count I64) (ms I64)) I64
+  (begin
+    (let span (if (i64-lt ms 1000i64) 1000i64 ms))
+    (let half (i64-div span 2i64))
+    (let result (i64-div (i64-add (i64-mul 1000i64 count) (field half 1)) span))
+    (field result 1)))
+
+;; macOS counters arrive as totals for each completed sampling window.
+;; Keep one decimal so a single key press over three seconds stays visible.
+(def rate () ((count I64) (ms I64) (mac Bool)) String
+  (if mac
+    (begin
+      (let span (if (i64-gt ms 0i64) ms 1i64))
+      (let half (i64-div span 2i64))
+      (let tenths (i64-div (i64-add (i64-mul 10000i64 count) (field half 1)) span))
+      (let whole (i64-div (field tenths 1) 10i64))
+      (let rem (i64-sub (field tenths 1) (i64-mul (field whole 1) 10i64)))
+      (string-join (list String (format-i64 (field whole 1)) "." (format-i64 rem)) ""))
+    (format-i64 (per-second count ms))))
+
+(def json-rate () ((text String)) Json
+  (begin (let n (json-number text)) (field (field n 1) 0)))
+
+(def enabled () ((item (Pair Bool Json))) Bool
+  (begin (let flag (json-as-bool (field item 1))) (field flag 1)))
+
+(def present () ((s String)) Bool (if (string-equal s "") #f #t))
+
+(def facial () ((s String)) String
+  (if (string-equal s "Smiling") "Happy"
+    (if (string-equal s "Tense") "Angry"
+      (if (string-equal s "Frowning") "Uncomfortable"
+        (if (string-equal s "Wide-eyed") "Afraid"
+          (if (string-equal s "Downcast") "Sad"
+            (if (string-equal s "Surprised") "Surprised" "")))))))
+
+(def vocal () ((s String)) String
+  (if (string-equal s "Upbeat tone") "Happy"
+    (if (string-equal s "Tense tone") "Tense"
+      (if (string-equal s "Subdued tone") "Sad" ""))))
+
+(def disagreement () ((face String) (tone String)) Bool
+  (if (string-equal face "Happy")
+    (member tone (list String "Tense" "Sad"))
+    (if (string-equal tone "Happy")
+      (member face (list String "Angry" "Uncomfortable" "Sad" "Afraid")) #f)))
+
+;; A repeated action may be part of playing a game or navigating a story.
+;; Keep the observation everywhere, and limit UI-specific guesses to interfaces.
+(def activity () ((kind String) (cluster I64) (returns I64) (clicks I64) (keys I64)) String
+  (if (member kind (list String "" "web"))
+    (if (i64-ge cluster 3i64) "blocked"
+      (if (i64-ge returns 2i64)
+        (if (i64-gt (i64-add clicks keys) 0i64) "unclear" "") ""))
+    ""))
+
+;; The same feelings can have different implications for each creator.
+(def target () ((kind String)) (Pair String String)
+  (if (member (string-concat kind "") (list String "" "web")) (pair "interface" "")
+    (if (string-equal kind "game")
+      (pair "game" " Ask whether the challenge and repeated actions felt rewarding or got in the way of play.")
+      (if (string-equal kind "story")
+        (pair "story" " Consider how pacing, suspense or sadness served the story and what the reader wanted to discover.")
+        (if (string-equal kind "music")
+          (pair "music" " Consider how repetition, tension and release shaped the listening experience.")
+          (if (string-equal kind "movie")
+            (pair "video" " Consider whether the scene evoked the intended reaction.")
+            (if (string-equal kind "art")
+              (pair "artwork" " Consider what the artist hoped to evoke and what the viewer took away.")
+              (pair "experience" " Ask what mattered to the person in this setting."))))))))
+
+(def review-question () ((kind String) (relation String) (fallback String)) String
+  (if (if (string-equal relation "risk") (member (string-concat kind "") (list String "movie" "art" "story" "music" "game")) #f)
+    "What created the sense of danger, and did the person welcome that tension?"
+    (if (if (string-equal kind "game") (member (string-concat relation "") (list String "blocked" "unclear")) #f)
+      "Was the player working through a challenge they enjoyed, or did a control or rule get in the way?"
+      (if (if (string-equal kind "music") (string-equal relation "revisit") #f)
+        "What drew the listener back to this passage? Was it a musical detail, a personal connection or a missed cue?"
+        fallback))))
+
+(def describe () ((camera String) (tone String) (cluster I64) (returns I64)
+                  (clicks I64) (keys I64) (distance I64)) String
+  (begin
+    (let motion (if (i64-ge cluster 3i64)
+      (string-join (list String (format-i64 cluster) " nearby clicks in one second") "")
+      (if (i64-ge returns 2i64) "Pointer returned to the same area"
+        (if (i64-gt keys 0i64) "Key presses"
+          (if (i64-gt clicks 0i64) "Click" (if (i64-gt distance 0i64) "Pointer movement" ""))))))
+    (let cues (list-filter (list String motion camera tone) (fn-val present)))
+    (string-join cues " · ")))
+
+(def side () ((reported String) (inferred String) (suggested String)) String
+  (if (string-equal reported "none") ""
+    (if (string-equal reported "")
+      (if (string-equal inferred "") suggested inferred) reported)))
+
+(def origin () ((explicit String) (value String) (method String)) String
+  (if (string-equal explicit "")
+    (if (string-equal value "") "unknown" method)
+    (if (string-equal explicit "none") "declined" "reported")))
+
+(def label-line () ((feeling String) (source String) (meaning String) (basis String)) String
+  (begin
+    (let a (if (string-equal feeling "")
+      (if (string-equal source "mixed") "Facial and vocal cues differed." "The feeling is unclear.")
+      (string-join (list String (if (string-equal source "reported") "The participant chose “" "One possible feeling is “")
+        feeling "”.") "")))
+    (let b (if (string-equal meaning "") ""
+      (string-join (list String (if (string-equal basis "reported") " The participant described the situation as “"
+        " One possible relationship is “") meaning "”") "")))
+    (string-concat a b)))
+
+;; Resolve both directions once per pair. Only the first pair receives cues.
+(def resolve () ((kind String) (report-feeling String) (report-relation String)
+                 (face String) (voice String) (external String)) Json
+  (begin
+    (let conflict (disagreement (string-concat face "") (string-concat voice "")))
+    (let sensed (if conflict "" (if (string-equal face "") (string-concat voice "") (string-concat face ""))))
+    (let directed (if (string-equal report-relation "") (string-concat external "")
+      (if (string-equal report-relation "none") "" (string-concat report-relation ""))))
+    ;; An explicit relationship selects a possible feeling. Independent
+    ;; reported feelings can always coexist, including unexpected pairs.
+    (let possible (feelings-for (string-concat directed "")))
+    (let preferred (list-get-or possible 0 ""))
+    ;; A participant can explore these options without being assigned a motive.
+    (let needs-confirmation (member (string-concat preferred "") (list String "Love" "Mercy" "Compassion" "Trust" "Grateful")))
+    (let first (if needs-confirmation "" preferred))
+    (let compatible (member (string-concat sensed "") possible))
+    (let from-relation (if (string-equal report-relation "") #f
+      (if (string-equal first "") #f (if compatible #f #t))))
+    (let candidate (if needs-confirmation ""
+      (if from-relation first (if conflict "" (if (string-equal sensed "") first (string-concat sensed ""))))))
+    (let feeling (side (string-concat report-feeling "") candidate ""))
+    (let entry (profile (string-concat feeling "")))
+    (let inferred (preferred-relation (string-concat feeling "") (string-concat kind "")
+      (word-at (json-get entry "relation"))))
+    (let use-activity (if (string-equal external "") #f
+      (if (string-equal report-feeling "") #t
+        (member (string-concat feeling "") (feelings-for (string-concat external ""))))))
+    (let relation (side (string-concat report-relation "")
+      (if use-activity external "") inferred))
+    (let row (definition (string-concat relation "")))
+    (let question (review-question kind (string-concat relation "") (word-at (json-get row "question"))))
+    (let meaning (word-at (json-get row "summary")))
+    (let method (if from-relation "relation"
+      (if (string-equal sensed "") "activity"
+        (if (string-equal face "") "voice" (if (string-equal voice "") "face" "face and voice")))))
+    (let source (if (if conflict (string-equal feeling "") #f)
+      (if (string-equal report-feeling "") "mixed" "declined")
+      (origin report-feeling (string-concat feeling "") method)))
+    (let basis (origin report-relation (string-concat relation "") (if use-activity "activity" "feeling")))
+    (let layer (word-at (json-get entry "layer")))
+    (let tendency (word-at (json-get entry "tendency")))
+    (let a (map-put (map-empty Json) "emotion" (json-string feeling)))
+    (let b (map-put a "source" (json-string source)))
+    (let c (map-put b "relation" (json-string relation)))
+    (let d (map-put c "relationSource" (json-string basis)))
+    (let e (map-put d "relationship" (json-string meaning)))
+    (let f (map-put e "layer" (json-string layer)))
+    (let g (map-put f "tendency" (json-string tendency)))
+    (json-object (map-put g "question" (json-string question)))))
+
+(def pair-line () ((row Json)) String
+  (begin
+    (let line (label-line (word-at (json-get row "emotion")) (word-at (json-get row "source"))
+      (word-at (json-get row "relationship")) (word-at (json-get row "relationSource"))))
+    (let layer (word-at (json-get row "layer")))
+    (let tendency (word-at (json-get row "tendency")))
+    (if (string-equal tendency "") line
+      (string-join (list String line " In the " layer " layer, the person might want to " tendency ".") ""))))
+
+(def quality-of () ((q String)) String
+  (if (member (string-concat q "") (list String "pleasant" "unpleasant" "both")) q ""))
+
+;; Target events locate a moment. Keep timing, participant choices and
+;; feeling inferences independent, including when the choice is time-only.
+(def playback-position () ((item (Pair Bool Json))) String
+  (begin
+    (let raw (json-as-number (field item 1)))
+    (let ms (parse-i64 (field raw 1)))
+    (if (if (field ms 0) (i64-ge (field ms 1) 0i64) #f)
+      (string-join (list String "playback position " (format-i64 (field ms 1)) " ms") "") "")))
+
+(def named-part () ((name String) (id String)) String
+  (if (string-equal id "") "" (string-join (list String name " “" id "”") "")))
+
+(def target-parts () ((item (Pair Bool Json))) String
+  (begin
+    (let row (field item 1))
+    (let id (word-at (json-get row "target")))
+    (if (string-equal id "") ""
+      (string-join (list-filter (list String
+        (named-part "target" id)
+        (named-part "revision" (word-at (json-get row "revision")))
+        (named-part "scene" (word-at (json-get row "scene")))
+        (named-part "object" (word-at (json-get row "object")))
+        (playback-position (json-get row "positionMs"))) (fn-val present)) ", "))))
+
+(def context-source () ((source String) (parts String)) String
+  (if (member (string-concat source "") (list String "ambiguous" "declined")) source
+    (if (string-equal parts "") "" (if (string-equal source "confirmed") "confirmed" "timing"))))
+
+(def context-note () ((source String) (parts String)) String
+  (if (string-equal source "ambiguous") " Several target events overlap this moment. The relevant event is unclear."
+    (if (string-equal source "declined") " The participant chose to leave this moment unlinked."
+      (if (string-equal source "confirmed")
+        (string-join (list String " The participant linked this moment to " parts ".") "")
+        (if (string-equal source "timing")
+          (string-join (list String " This moment overlapped with " parts ". Timing alone cannot establish a cause.") "") "")))))
+
+(def action-note () ((action String) (source String)) String
+  (if (string-equal action "") ""
+    (string-join (list String " The participant wants to " action
+      (if (string-equal source "confirmed") " the selected part of the target." " this moment.")) "")))
+
+(def focus-question () ((action String) (source String) (fallback String)) String
+  (begin
+    (let ambiguous (string-equal source "ambiguous"))
+    (let ask (if (string-equal action "preserve") "Which detail should stay intact, and why does it matter?"
+      (if (string-equal action "improve") "What would the participant like to experience differently?"
+        (if ambiguous "" fallback))))
+    (if ambiguous
+      (string-join (list-filter (list String "Which event, if any, did the participant mean?" ask) (fn-val present)) " ")
+      ask)))
+
+(def review-advice () ((action String) (source String) (other String) (medium String)) String
+  (begin
+    (let ambiguous (string-equal source "ambiguous"))
+    (let extra (if (if ambiguous #f (string-equal action ""))
+      (string-concat (if (string-equal other "") "" (string-concat " " other)) medium) ""))
+    (let advice (if (string-equal action "preserve")
+      " Identify what to preserve and how to check that it stays intact in future versions."
+      (if (string-equal action "improve")
+        " Suggest one improvement and a way to test it with the participant."
+        (if ambiguous "" " Identify what to preserve. If a change would help, suggest one and how to test it with the person."))))
+    (string-join (list String extra " Treat interpretations as hypotheses."
+      (if ambiguous " Leave the target open until the participant chooses an event." "") advice) "")))
+
+(def interpret () ((event Json)) Json
+  (begin
+    (let kind (word-at (json-get event "kind")))
+    (let where (word-at (json-get event "where")))
+    (let expression (word-at (json-get event "expression")))
+    (let tone (word-at (json-get event "tone")))
+    (let ms (integer (json-get event "ms")))
+    (let clicks (integer (json-get event "clicks")))
+    (let cluster (integer (json-get event "cluster")))
+    (let returns (integer (json-get event "returns")))
+    (let keys (integer (json-get event "keys")))
+    (let distance (integer (json-get event "distance")))
+    (let mac-mouse (enabled (json-get event "macMouse")))
+    (let mac-keys (enabled (json-get event "macKeys")))
+    (let speed (rate distance ms mac-mouse))
+    (let pace (rate keys ms mac-keys))
+    (let screen (integer (json-get event "screen")))
+    (let position (if (if mac-mouse (i64-gt screen 0i64) #f)
+      (string-join (list String "Display " (format-i64 screen) " at X "
+        (format-i64 (integer (json-get event "xPct"))) "% Y "
+        (format-i64 (integer (json-get event "yPct"))) "%") "") ""))
+    (let prior (json-get event "previous"))
+    (let old (field prior 1))
+    ;; Only movement within an opted-in experience can produce these cues.
+    (let mark (json-get event "marked"))
+    (let flag (json-as-bool (field mark 1)))
+    (let marked (field flag 1))
+    (let rewind (if (member (string-concat kind "") (list String "movie" "music"))
+      (i64-gt (integer (json-get event "rewinds")) 0i64) #f))
+    (let linger (i64-ge (integer (json-get event "dwell")) 3000i64))
+    (let external (if rewind "revisit" (activity (string-concat kind "") cluster returns clicks keys)))
+    (let primary (resolve (string-concat kind "") (word-at (json-get event "feeling"))
+      (word-at (json-get event "relation")) (facial (string-concat expression ""))
+      (vocal (string-concat tone "")) external))
+    (let question (word-at (json-get primary "question")))
+    (let fallback (if (string-equal question "")
+      (if marked "What was happening when the person marked this moment, and what stood out to them?"
+        (if linger
+          (if (string-equal kind "art")
+            "Did a detail invite wonder or a personal connection, or was the pointer simply resting?"
+            "What was happening during the pause, and was the pointer simply resting?")
+          "Ask the person what this moment meant to them before deciding on a change.")) question))
+    (let parts (target-parts (json-get event "context")))
+    (let source (context-source (word-at (json-get event "contextSource")) (string-concat parts "")))
+    (let choice (word-at (json-get event "action")))
+    (let action (if (member (string-concat choice "") (list String "preserve" "improve")) choice ""))
+    (let next (focus-question (string-concat action "") (string-concat source "") fallback))
+    (let quality (quality-of (word-at (json-get event "quality"))))
+    (let quality-line (if (string-equal quality "") ""
+      (string-join (list String " The participant found this moment "
+        (if (string-equal quality "both") "both pleasant and unpleasant" (string-concat quality "")) ".") "")))
+    (let medium (target (string-concat kind "")))
+    (let location (if (string-equal where "") "" (string-concat " at " where)))
+    (let extras (list-filter (array-at event "additional") (lambda ((item Json)) Bool
+      (begin (let name (word-at (json-get item "feeling")))
+        (if (string-equal name "Neutral") #t (present (field-text (profile name) "layer")))))))
+    (let additional (list-map extras (lambda ((item Json)) Json
+      (resolve (string-concat kind "") (word-at (json-get item "feeling"))
+        (word-at (json-get item "relation")) "" "" ""))))
+    (let more (list-map additional (lambda ((item Json)) String
+      (string-concat " " (pair-line item)))))
+    (let asks (list-map additional (lambda ((item Json)) String (field-text item "question"))))
+    (let more-questions (string-join (list-filter asks (fn-val present)) " "))
+    (let base (json-as-object primary))
+    (let line (string-join (list String (pair-line primary) (string-join more "") quality-line
+      (context-note (string-concat source "") parts)
+      (action-note (string-concat action "") (string-concat source ""))) ""))
+    (let indicators (list String (describe expression tone cluster returns clicks
+      (if mac-keys 0i64 keys) (if mac-mouse 0i64 distance))
+      (if (if mac-mouse #t mac-keys) "Mac-wide activity" "")
+      position
+      (if mac-mouse (string-concat speed " pt/s") "")
+      (if mac-keys (string-concat pace " keys/s") "")
+      (if rewind "Playback moved back" "")
+      (if linger "Pointer stayed in one area for at least 3 seconds" "")))
+    (let observed (list-filter indicators (fn-val present)))
+    (let cue (string-join observed " · "))
+    (let evidence (if marked
+      (if (string-equal cue "") "Marked moment" (string-concat "Marked moment · " (string-concat cue "")))
+      (string-concat cue "")))
+    (let observation (if (string-equal cue "") "" (string-join (list String " Observed cues include “" cue "”.") "")))
+    (let prompt (string-join (list String "Review the " (field medium 0) location "."
+      (if marked " The participant marked this moment." "") observation " "
+      (string-concat line "") " " (string-concat next "")
+      (review-advice (string-concat action "") (string-concat source "") more-questions (field medium 1))) ""))
+    (let a (map-put (field base 1) "quality" (json-string quality)))
+    (let b (map-put a "additional" (json-array additional)))
+    (let c (map-put b "marked" (json-bool marked)))
+    (let f (map-put c "evidence" (json-string evidence)))
+    (let g (map-put f "question" (json-string next)))
+    (let h (map-put g "summary" (json-string line)))
+    (let i (map-put h "prompt" (json-string prompt)))
+    (let j (map-put i "speed" (json-rate speed)))
+    (let k (map-put j "pace" (json-rate pace)))
+    (let l (map-put k "presses" (number (i64-add keys (integer (json-get old "presses"))))))
+    (let m (map-put l "hits" (number (i64-add clicks (integer (json-get old "hits"))))))
+    (let n (map-put m "contextSource" (json-string source)))
+    (json-object (map-put n "action" (json-string action)))))
+
+(def evaluate () ((input String)) String
+  (begin
+    (let parsed (json-parse input))
+    (let event (field (field parsed 1) 0))
+    (let mode (word-at (json-get event "mode")))
+    (json-stringify (if (string-equal mode "catalog") (json-array (catalog))
+      (if (string-equal mode "hierarchy") (json-array (hierarchy)) (interpret event))))))

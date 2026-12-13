@@ -1,0 +1,74 @@
+(import "../src/engine.risp" evaluate)
+(import "../src/relations.risp" member relation-for feelings-for catalog)
+(import "std/test" expect)
+
+(def test-feeling-to-relationship () () (Result Unit)
+  (begin
+    (let response (evaluate "{\"feeling\":\"Frustrated\"}"))
+    (let-ok a (expect (string-contains response "\"relation\":\"blocked\"") "Frustration can reflect a blocked goal"))
+    (let-ok b (expect (string-contains response "\"source\":\"reported\"") "Only the feeling was reported"))
+    (expect (string-contains response "\"relationSource\":\"feeling\"") "The external interpretation remains tentative")))
+
+(def test-relationship-to-feeling () () (Result Unit)
+  (begin
+    (let response (evaluate "{\"relation\":\"discovery\"}"))
+    (let-ok a (expect (string-contains response "\"emotion\":\"Curious\"") "Exploration can correspond to curiosity"))
+    (let-ok b (expect (string-contains response "\"relationSource\":\"reported\"") "Relationship was chosen"))
+    (expect (string-contains response "\"source\":\"relation\"") "Feeling remains tentative")))
+
+(def test-many-to-many () () (Result Unit)
+  (begin
+    (let-ok a (expect (member "Angry" (feelings-for "boundary")) "Anger can reflect a boundary being crossed"))
+    (let-ok b (expect (member "Angry" (feelings-for "blocked")) "Anger can also reflect a blocked goal"))
+    (expect (member "Frustrated" (feelings-for "blocked")) "A blocked goal also admits frustration")))
+
+(def test-expressive-context () () (Result Unit)
+  (begin
+    (let-ok a (expect (string-equal (relation-for "Sad" "movie") "connection") "A film can be moving"))
+    (expect (string-equal (relation-for "Sad" "web") "loss") "Context changes the suggestion")))
+
+(def test-preserve-unexpected-pair () () (Result Unit)
+  (begin
+    (let result (evaluate "{\"feeling\":\"Happy\",\"relation\":\"loss\",\"expression\":\"Downcast\"}"))
+    (let-ok a (expect (string-contains result "\"emotion\":\"Happy\"") "Preserve the participant's feeling"))
+    (let-ok b (expect (string-contains result "\"relation\":\"loss\"") "Preserve the relationship even if unusual"))
+    (expect (string-contains result "Downcast") "Retain the observed cue independently")))
+
+(def test-mixed-cues () () (Result Unit)
+  (begin
+    (let x (evaluate "{\"expression\":\"Smiling\",\"tone\":\"Tense tone\"}"))
+    (let-ok a (expect (string-contains x "\"source\":\"mixed\"") "Preserve conflict"))
+    (expect (string-contains x "\"emotion\":\"\"") "Conflicting cues do not cancel out into neutral")))
+
+(def test-expression-only () () Bool
+  (string-contains (evaluate "{\"expression\":\"Surprised\"}") "\"relation\":\"unexpected\""))
+
+(def test-tone-only () () Bool
+  (string-contains (evaluate "{\"tone\":\"Subdued tone\"}") "\"emotion\":\"Sad\""))
+
+(def test-no-valence () () Bool
+  (if (string-contains (evaluate "{\"expression\":\"Smiling\",\"tone\":\"Upbeat tone\"}") "score") #f #t))
+
+(def test-activity-suggestion () () (Result Unit)
+  (begin
+    (let x (evaluate "{\"cluster\":3,\"clicks\":3,\"where\":\"Checkout\"}"))
+    (let-ok a (expect (string-contains x "\"source\":\"activity\"") "Activity is tentative"))
+    (let-ok b (expect (string-contains x "\"relation\":\"blocked\"") "Repeated clicks can suggest blocked progress"))
+    (expect (string-contains x "Checkout") "Prompt refers to the relevant context")))
+
+(def test-speed-has-no-emotion () () (Result Unit)
+  (begin
+    (let x (evaluate "{\"ms\":3000,\"distance\":3600,\"keys\":24}"))
+    (let-ok a (expect (string-contains x "\"speed\":1200") "Pointer pace"))
+    (let-ok b (expect (string-contains x "\"pace\":8") "Keyboard pace"))
+    (let-ok c (expect (string-contains x "\"emotion\":\"\"") "Speed alone gives no feeling"))
+    (expect (string-contains x "\"relation\":\"\"") "Speed alone gives no relationship")))
+
+(def test-decline-inference () () (Result Unit)
+  (begin
+    (let x (evaluate "{\"feeling\":\"none\",\"relation\":\"none\",\"expression\":\"Smiling\"}"))
+    (let-ok a (expect (string-contains x "\"emotion\":\"\"") "The participant left the feeling open"))
+    (expect (string-contains x "\"relation\":\"\"") "The participant left the relationship open")))
+
+(def test-correction-over-activity () () Bool
+  (string-contains (evaluate "{\"cluster\":4,\"relation\":\"discovery\"}") "\"emotion\":\"Curious\""))

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Okimochi · Capture</title>
+<link rel="icon" href="./logo.svg">
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./duality.css">
+<link rel="stylesheet" href="./media.css">
+<link rel="stylesheet" href="./capture.css">
+<link rel="preload" href="./fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin>
+</head>
+<body>
+<header><div class="wrap top">
+  <a class="brand" href="#studio"><img alt="" src="./logo.svg" width="38" height="38">okimochi</a>
+  <nav aria-label="Main"><a href="#studio"><i data-icon="studio"></i>Capture</a><a href="#sessions"><i data-icon="history"></i>Review</a><a href="#embed"><i data-icon="code"></i>Connect</a></nav>
+  <button class="ghost guide" id="guide"><i data-icon="help"></i>How it works</button>
+</div></header>
+<main class="wrap">
+<section id="studio">
+  <div class="page-title setup">
+    <div><h1>New session</h1><p>Focus on the experience. Explore your feedback afterward.</p></div>
+  </div>
+  <div class="studio-grid">
+    <div class="panel viewer">
+      <div class="bar setup">
+        <div class="source-title"><i id="source-icon" data-icon="film"></i><h2 id="source-name">Evening Drift</h2><span class="tag" id="sample">Sample</span></div>
+        <button class="outline" id="source">Samples<i data-icon="down" data-size="15"></i></button>
+      </div>
+      <div id="stage">
+        <div id="content" tabindex="0" aria-label="Preview. Press space to play or pause.">
+          <div hidden id="music"></div>
+          <article hidden id="story" tabindex="0" aria-label="Story"></article>
+          <div hidden id="companion">
+            <div class="setup companion-setup">
+              <div class="symbol"><i data-icon="layers" data-size="24"></i></div>
+              <h2>Use any experience</h2>
+              <p>Keep Okimochi alongside a game, app, book or live event. Only the signals you choose on this device are available.</p>
+              <div class="fields">
+                <label>Experience type<select id="kind"></select></label>
+                <label>Session name<input id="target-name" maxlength="80" autocomplete="off" placeholder="Optional name"></label>
+              </div>
+              <div id="relay-setup" hidden>
+                <label class="background"><input type="checkbox" id="relay" role="switch" autocomplete="off">Pair with a local app</label>
+                <small>Receive scene IDs, object IDs and playback times with a one-session code.</small>
+              </div>
+              <label class="background"><input type="checkbox" id="background" role="switch">Continue when I switch tabs</label>
+              <small>Off by default. When enabled, selected inputs can stay active in the background until you stop or close this page.</small>
+            </div>
+            <div id="companion-live" hidden><h2 id="companion-name"></h2><p id="companion-note"></p><small id="mac-live" hidden></small>
+              <div id="pair" hidden>Pairing code <code id="pair-code"></code><small>Share only with your target app on this computer.</small></div>
+            </div>
+          </div>
+          <canvas id="film" aria-label="Hot air balloons floating above a lake at sunset"></canvas>
+          <video hidden playsinline id="video"></video>
+          <img hidden id="art" alt="Artwork under review">
+          <div hidden id="site">
+            <div class="trail-top">△ &nbsp; Trailfinder</div>
+            <h2>Find your next hike.</h2>
+            <label><input id="trail" type="search" placeholder="Search trails" aria-label="Search trails" data-area="trail search"></label>
+            <div id="trails"></div>
+          </div>
+        </div>
+        <button id="big-play" aria-label="Play preview"><i data-icon="play" data-size="30"></i></button>
+        <div id="controls">
+          <button id="play" aria-label="Play"><i data-icon="play" data-size="18"></i></button>
+          <span id="position">00:00</span>
+          <input id="seek" type="range" aria-label="Seek" min="0" max="45" value="0" step=".05">
+          <span id="length">00:45</span>
+          <button id="volume" hidden aria-label="Mute"><i data-icon="sound"></i></button>
+          <button id="expand" aria-label="Toggle fullscreen"><i data-icon="expand" data-size="21"></i></button>
+        </div>
+      </div>
+      <div class="modes setup">
+        <button class="mode" id="companion-mode"><span class="symbol"><i data-icon="layers"></i></span>
+          <span>Companion<small>Any app, game or experience</small></span><i data-icon="arrow" data-size="16"></i></button>
+        <button class="mode" id="load-file"><span class="symbol"><i data-icon="upload"></i></span>
+          <span>Open a file<small>Movie, music, story or image</small></span><i data-icon="arrow" data-size="16"></i></button>
+      </div>
+    </div>
+    <div class="panel signals setup">
+      <div class="bar"><h2><i data-icon="signal" class="purple"></i>Input signals</h2><span class="count" id="count"></span></div>
+      <div id="inputs"></div>
+      <p id="input-help"></p>
+      <div class="local"><i data-icon="shield" data-size="16"></i>Processed on this device</div>
+      <button class="primary" id="start"><i data-icon="play" data-size="17"></i>Start session</button>
+    </div>
+  </div>
+  <div id="session-bar" hidden>
+    <div class="live-state"><span id="timer"><span></span><time>00:00</time></span><span id="live-label">Active</span></div>
+    <small id="device-notice" role="status"></small>
+    <div class="actions">
+      <button id="mark"><i data-icon="bookmark" data-size="16"></i><span>Mark moment</span></button>
+      <button id="stop"><i data-icon="stop" data-size="14"></i>Stop</button>
+    </div>
+  </div>
+</section>
+<section id="sessions" hidden>
+  <div class="page-title"><h1>Review sessions</h1><div class="actions"><button class="outline" id="combine" hidden>Combine sessions</button><button class="outline" id="import"><i data-icon="upload" data-size="16"></i>Import report</button></div></div>
+  <div id="history"></div>
+</section>
+<section id="embed" hidden>
+  <div class="page-title"><h1>Connect a target</h1></div>
+  <div class="panel prose">
+    <h2>Use Okimochi independently</h2>
+    <p>Choose <a href="#companion" class="purple">Companion</a> to use any product without changing its code. Run the target on another screen, in another window or on its own device. On the same Mac, the local server also supports system-wide pointer position, speed and keyboard counts. Mark moments with the session clock and review them after capture. Export JSON to share with the team.</p>
+    <h3>Link feelings to scenes and objects</h3>
+    <p>Use a timeline to match each moment to a part of the experience. During review, participants can confirm a match, pick among overlapping events or leave a moment unlinked. They can choose Preserve or Improve independently of how they felt.</p>
+    <p><b>After capture</b> · Open a report in Review and select Attach timeline. Use session milliseconds for any target or playback milliseconds for a movie or song played in Okimochi.</p>
+    <div class="actions"><a class="outline" href="./evening-drift.json" download>Sample timeline</a><a class="purple" href="./protocol.html">Protocol v1 ↗</a></div>
+    <p><b>Local app or game</b> · Enable Pair with a local app in Companion and start the session. Give the code to your app to publish snapshots to the local server. The app receives an acknowledgement only.</p>
+    <h3>Website or browser game</h3>
+    <p>Use the widget when you need local click areas, keyboard counts or media timestamps. It shows neutral controls during capture. The target receives a report only after a participant reviews it and chooses to send it.</p>
+    <p>Serve the contents of the <code>public</code> folder at <code>/okimochi/</code> on your site. Add this script just before the closing body tag. Use HTTPS or localhost.</p>
+    <pre id="snippet">&lt;script type="module" src="/okimochi/embed.js"
+  data-okimochi-target="my-site" data-okimochi-revision="v1"&gt;&lt;/script&gt;
+&lt;script&gt;
+  window.addEventListener('okimochi:ready', () =&gt; {
+    window.dispatchEvent(new CustomEvent('okimochi:context', {
+      detail: {version: 1, scene: 'checkout', object: 'confirm'}
+    }))
+  })
+&lt;/script&gt;</pre>
+    <div class="actions"><button class="primary" id="copy-code"><i data-icon="copy" data-size="17"></i>Copy code</button><a class="outline" href="./example.html" target="_blank" rel="noopener">Try demo <i data-icon="arrow" data-size="15"></i></a></div>
+    <p>Replace the example IDs with public identifiers. Send a new snapshot whenever the scene or focused object changes. Stop sending on <code>okimochi:closed</code>. Leave out the target attribute to disable context.</p>
+    <h3>Describe the experience</h3>
+    <p>Set <code>data-okimochi-kind="game"</code> and an optional public <code>data-okimochi-name</code> on the script. Supported types are <code>game</code>, <code>web</code>, <code>movie</code>, <code>music</code>, <code>story</code>, <code>art</code> and <code>other</code>. Mark the target video with <code>data-okimochi-video</code> or audio with <code>data-okimochi-audio</code> for playback time.</p>
+    <h3>What your visitors control</h3>
+    <p>Visitors choose which signals to use before starting. Raw video, audio, typed text and exact pointer paths stay out of reports. Use <code>data-okimochi-area=&quot;Checkout&quot;</code> to give a control or section a public label. Mark sensitive sections with <code>data-okimochi-private</code> to exclude their interaction events.</p>
+    <h3>Receiving a report</h3>
+    <p>The participant can download a JSON report or send it to the current page after reviewing it. Listen for the <code>okimochi:report</code> event to receive the report in <code>event.detail</code>. No external service is connected.</p>
+    <pre>window.addEventListener('okimochi:report', event =&gt; {
+  const report = event.detail
+  // Pass the approved report to your feedback system.
+})</pre>
+  </div>
+</section>
+</main>
+<input type="file" id="choose" hidden accept="video/*,audio/*,image/*,text/plain,.txt,.md">
+<input type="file" id="import-file" hidden accept=".json,application/json">
+<dialog id="modal"><div class="bar"><h2 id="modal-title"></h2><button class="ghost" aria-label="Close" id="close"><i data-icon="close" data-size="23"></i></button></div><div id="modal-body"></div></dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="./app.js"></script>
+</body></html>

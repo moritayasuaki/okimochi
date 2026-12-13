@@ -1,0 +1,17 @@
+(import "../examples/publish.risp" snapshot)
+(import "../support/http.risp" reset start-relay publish post reader entries text)
+(import "std/test" expect)
+
+(def test-risp-publisher () () (Result Unit)
+  (begin
+    (let-ok ready (reset))
+    (let-ok session (start-relay))
+    (let event (snapshot (text (json-get session "code")) "bridge" "gate"))
+    (let-ok sent (publish (json-stringify event)))
+    (let-ok final (post "/context/stop" (reader (text (json-get session "token")))))
+    (let-ok events (entries final))
+    (let received (list-get-or events 0 (json-null)))
+    (let labels (list String (text (json-get received "target")) (text (json-get received "revision"))
+                             (text (json-get received "scene")) (text (json-get received "object"))))
+    (expect (string-equal (string-join labels "/") "garden/2.1/bridge/gate")
+            "The example must publish the selected scene and object to Companion")))

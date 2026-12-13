@@ -1,0 +1,19 @@
+;; Native streaming adapter for desktop apps and test fixtures.
+;; One JSON window per line on stdin, one rolling report per line on stdout.
+(import "src/engine.risp" evaluate)
+
+(def scan () ((state Json)) (Result Unit)
+  (begin
+    (let line (next-line))
+    (if (field line 0)
+      (begin
+        (let-ok value (json-parse (field line 1)))
+        (let-ok row (from-checked (json-as-object value) "Expected a JSON object per line"))
+        (let next (evaluate (json-stringify (json-object (map-put row "previous" state)))))
+        (let-ok report (json-parse (string-concat next "")))
+        (print next)
+        (scan report))
+      (ok (unit)))))
+
+(def main () () (Result Unit)
+  (scan (json-null)))
