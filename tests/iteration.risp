@@ -1,0 +1,14 @@
+(import "../src/iteration.risp" assessment next-step)
+(import "std/test" expect)
+
+(def test-no-automatic-success () () (Result Unit)
+  (begin
+    (let-ok a (expect (string-equal (assessment "" "" "" "") "More evidence needed") "No answer stays open"))
+    (let-ok b (expect (string-equal (assessment "failed" "easier" "gone" "no") "Task incomplete") "A positive reaction cannot override failure"))
+    (let-ok c (expect (string-equal (assessment "complete" "easier" "gone" "yes") "Something valuable was lost") "Protect what mattered"))
+    (let-ok d (expect (string-equal (assessment "complete" "same" "none" "no") "Experience preserved") "Preservation is a valid goal"))
+    (let-ok e (expect (string-equal (assessment "complete" "easier" "remains" "no") "Difficulty remains") "Keep conflicting observations"))
+    (let-ok f (expect (string-equal (assessment "complete" "easier" "gone" "unsure") "More evidence needed") "An unresolved loss is not success"))
+    (let-ok g (expect (string-contains (next-step #f #t #f) "Protect") "Preserve stays independent of feelings"))
+    (let-ok h (expect (string-contains (next-step #t #t #f) "conflicts") "Check conflicting requests"))
+    (expect (string-contains (next-step #t #f #t) "Confirm") "Ask when context is ambiguous")))

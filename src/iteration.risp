@@ -1,0 +1,28 @@
+;; Author intent and retest judgements are independent of inferred emotions.
+;; These functions serve both the Risp CLI and the browser's WebAssembly engine.
+(export next-step assessment)
+
+(def next-step () ((improve Bool) (preserve Bool) (unresolved Bool)) String
+  (if unresolved "Confirm the intended scene or object with the participant before assigning a change. Keep ambiguous moments open."
+    (if improve
+    (if preserve
+      "Propose one small change for the Improve moments. Keep each Preserve constraint intact. Check for conflicts before editing."
+      "Propose one small change for the Improve moments. Preserve unrelated behavior. Include a concrete regression check.")
+    (if preserve
+      "Protect the requested behavior. Describe what must stay intact and add a regression check before considering changes."
+      "Ask one focused question about what the person wanted here. Do not prescribe a change yet."))))
+
+(def assessment () ((completion String) (experience String) (difficulty String) (loss String)) String
+  (if (string-equal loss "yes") "Something valuable was lost"
+    (if (string-equal completion "failed") "Task incomplete"
+      (if (string-equal difficulty "remains") "Difficulty remains"
+        (if (string-equal experience "harder") "Harder to use"
+          (if (string-equal completion "complete")
+            (if (string-equal loss "no")
+              (if (string-equal difficulty "gone")
+                (if (string-equal experience "easier") "Participant reported improvement" "Review the mixed evidence")
+                (if (string-equal difficulty "none")
+                  (if (string-equal experience "same") "Experience preserved" "Review the evidence")
+                  "More evidence needed"))
+              "More evidence needed")
+            "More evidence needed"))))))

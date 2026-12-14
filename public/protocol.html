@@ -107,16 +107,24 @@
   }
 }</pre>
   <p><code>timing</code> gives one possible context. <code>ambiguous</code> means several events overlapped the window. <code>confirmed</code> means a person selected the event. <code>declined</code> means they selected none. The last two choices use an event’s <code>atMs</code> or <code>null</code> in <code>choice.contextAtMs</code>. Ambiguous and declined moments omit <code>context</code>. With no overlap both context fields are absent.</p>
+  <p>A participant can include a written <code>note</code> on a window independently of the voice transcript. It is plain text, limited to 2,000 UTF-16 code units per window and 100,000 across the report. For a note written during capture, <code>endMs</code> records when the editor opened, and <code>marked</code> is true. Notes added in review keep the original timing and bookmark state. A note alone never establishes a feeling, a target link or an action.</p>
+  <p>Render notes as untrusted plain text. The report omits them unless the participant enables sharing in the current review. The note field never receives text from target controls.</p>
+  <p>Participants can include spoken feedback when sharing a report. A window may have <code>transcript</code> (plain text), <code>transcriptLang</code> (language code) and <code>transcriptStartMs</code> and <code>transcriptEndMs</code> (session time in milliseconds). A phrase is assigned to the window containing its midpoint. Multiple phrases in one window share a single text entry and time range. These are approximate speech times, independent of playback seeks.</p>
+  <p><code>transcriptEdited: true</code> marks a correction. At the report level, <code>transcriptIncomplete: true</code> indicates an interruption or a processing limit. Display the text as untrusted plain text. The words do not confirm an interpretation or an action. Importing a report never grants permission to share its transcript again.</p>
   <p>Only an explicit review choice creates an <code>action</code> of <code>preserve</code> or <code>improve</code>. It refers to the selected target part only on a confirmed link. Otherwise it applies to the moment. A reported feeling has <code>source: "reported"</code>. Interpretations from cues remain tentative. Neither timing nor confirmation establishes causation.</p>
-<pre>window.addEventListener('okimochi:report', ({detail}) =&gt; {
-  for (const w of detail.windows) {
+  <p>Accept <code>event.detail</code> exactly as delivered. Implement <code>acceptOnce</code> on your site to store the approved payload by <code>event.deliveryId</code>. An explicit retry uses the same ID. Acknowledge successful acceptance, including a recognized duplicate. Until then the participant can keep or download the approved copy. The ID and callback belong to the event and stay out of report JSON.</p>
+<pre>window.addEventListener('okimochi:report', async event =&gt; {
+  await acceptOnce(event.deliveryId, event.detail)
+  event.acknowledge()
+  for (const w of event.detail.windows) {
     if (w.contextSource !== 'confirmed' || !w.action) continue
     // Present these together in your team's review.
     const {target, revision, scene, object, positionMs} = w.context
     const {emotion, source, relation, relationSource, action} = w
   }
 })</pre>
-  <p>Standalone users share by exporting JSON themselves. A developer can open it in Review, filter by scene, object or action, and copy the Risp-generated prompt. Choices made after import represent the person editing that copy. The format does not verify authorship.</p>
+  <p>Standalone users share by exporting JSON themselves. A developer can open it in Review, filter by scene, object or action, and copy the Risp-generated prompt. New imports are read-only. Developer hypotheses are separate from reported feelings. Participants can correct their own feedback in a separate copy. The format does not verify authorship.</p>
+  <p>Quick review stores an explicit Unsure as <code>choice.unsure</code> with no action. Create AI task prepares an independent <code>okimochi.task</code> v1 brief containing selected evidence only, a goal and an acceptance check. Confirmed links, timing matches and developer hypotheses retain separate labels. A linked retest compares another revision of the same task. A missing observation never counts as success.</p>
 </article>
 </main>
 </body></html>

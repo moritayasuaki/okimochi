@@ -76,6 +76,7 @@
       (visit "/index.html#sessions")
       (click ".report-open")
       (observe "reloaded" "$('.prompt').innerText")
+      (click "#correction")
       (click ".moment")
       (select-value "[data-context]" "none")
       (click "[data-apply]")

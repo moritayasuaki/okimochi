@@ -1,0 +1,79 @@
+;; This project uses one @test-name directly above each Gherkin scenario.
+;; Risp runs the corresponding executable example, not arbitrary step text.
+(import "std/test" expect)
+(export scenario-tags bdd-files)
+
+(def same-count () ((a U32) (b U32)) Bool
+  (i64-equal (u32-to-i64 a) (u32-to-i64 b)))
+
+(def scenario-tags () ((path String) (source String)) (Result (List String))
+  (begin
+    (let title "\\n[ \\t]*Scenario:")
+    (let tag "\\n[ \\t]*@test-[a-z0-9-]+")
+    (let pattern (string-join (list String
+      (string-concat tag "[ \\t]*\\r?") (string-concat title "[ \\t]+\\S[^\\n]*")
+      "\\n[ \\t]*Given[ \\t]+\\S[^\\n]*"
+      "(?:\\n[ \\t]*(?:And|But)[ \\t]+\\S[^\\n]*)*"
+      "\\n[ \\t]*When[ \\t]+\\S[^\\n]*"
+      "(?:\\n[ \\t]*(?:And|But)[ \\t]+\\S[^\\n]*)*"
+      "\\n[ \\t]*Then[ \\t]+\\S[^\\n]*") ""))
+    (let text (string-concat "\n" source))
+    (let-ok headers (regex-find-all title text))
+    (let-ok labels (regex-find-all tag text))
+    (let-ok cases (regex-find-all pattern text))
+    (let-ok found (expect (if (is-zero (list-len headers)) #f #t)
+      (string-concat path " has no scenarios")))
+    (let-ok paired (expect (if (same-count (list-len headers) (list-len cases)) (same-count (list-len labels) (list-len cases)) #f)
+      (string-concat path " requires one @test-name and ordered Given / When / Then steps per scenario")))
+    (ok (list-map labels (lambda ((label String)) String (string-trim label))))))
+
+;; Only top-level test definitions can satisfy a tag. Unrelated tests may
+;; have the same name in different suites, but a linked name must be unique.
+(def test-index () ((files (List String))) (Result (Map String))
+  (list-fold files (ok (map-empty String))
+    (lambda ((prior (Result (Map String))) (path String)) (Result (Map String))
+      (begin
+        (let-ok index prior)
+        (let-ok source (try-read-file (string-concat path "")))
+        (let-ok defs (regex-find-all "\\n\\(def test-[a-z0-9-]+ " (string-concat "\n" source)))
+        (let-mut table index)
+        (for-each decl defs
+          (begin
+            (let tag (string-concat "@" (list-get-or (string-split (string-trim decl) " ") 1 "")))
+            (let file (if (map-has table tag) "" (string-concat path "")))
+            (assign-root table (map-put table tag file))
+            (unit)))
+        (ok table)))))
+
+(def bdd-files () () (Result (List String))
+  (begin
+    (let-ok features (try-glob "." "features/*.feature"))
+    (let-ok present (expect (if (is-zero (list-len features)) #f #t) "No BDD features found"))
+    (let-ok core (try-glob "." "tests/*.risp"))
+    (let-ok browser (try-glob "." "integration/*.risp"))
+    (let-ok index (test-index (list-fold browser core
+      (lambda ((files (List String)) (path String)) (List String) (list-push files path)))))
+    (let-ok links (list-fold features (ok (map-empty String))
+      (lambda ((prior (Result (Map String))) (path String)) (Result (Map String))
+        (begin
+          (let-ok before prior)
+          (let-ok source (try-read-file (string-concat path "")))
+          (let-ok tags (scenario-tags (string-concat path "") source))
+          (list-fold tags (ok before)
+            (lambda ((state (Result (Map String))) (tag String)) (Result (Map String))
+              (begin
+                (let-ok used state)
+                (let file (map-get-or index tag ""))
+                (let label (string-join (list String path " " (string-concat tag "")) ""))
+                (let-ok single (expect (if (map-has used tag) #f #t) (string-concat "Duplicate scenario link " label)))
+                (let-ok linked (expect (if (string-equal file "") #f #t)
+                  (string-concat label " needs exactly one Risp test definition")))
+                (print (string-join (list String label " -> " (string-concat file "")) ""))
+                (ok (map-put used tag file)))))))))
+    (let-mut suites (map-empty Bool))
+    (for-each tag (map-keys links)
+      (begin
+        (assign-root suites (map-put suites (map-get-or links tag "") #t))
+        (unit)))
+    (print (string-concat (format-u32 (list-len (map-keys links))) " scenarios linked to Risp tests"))
+    (ok (map-keys suites))))

@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="./duality.css">
 <link rel="stylesheet" href="./media.css">
 <link rel="stylesheet" href="./capture.css">
+<link rel="stylesheet" href="./quick.css">
+<link rel="stylesheet" href="./loop.css">
 <link rel="preload" href="./fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin>
 </head>
 <body>
@@ -20,7 +22,9 @@
 <section id="studio">
   <div class="page-title setup">
     <div><h1>New session</h1><p>Focus on the experience. Explore your feedback afterward.</p></div>
+    <a class="try-loop" href="#trailfinder">Try the feedback loop <span aria-hidden="true">→</span></a>
   </div>
+  <div id="trial-banner" hidden></div>
   <div class="studio-grid">
     <div class="panel viewer">
       <div class="bar setup">
@@ -45,7 +49,7 @@
                 <small>Receive scene IDs, object IDs and playback times with a one-session code.</small>
               </div>
               <label class="background"><input type="checkbox" id="background" role="switch">Continue when I switch tabs</label>
-              <small>Off by default. When enabled, selected inputs can stay active in the background until you stop or close this page.</small>
+              <small>Switching tabs stops capture by default. Enable this for one session to keep selected inputs active until you stop or close this page.</small>
             </div>
             <div id="companion-live" hidden><h2 id="companion-name"></h2><p id="companion-note"></p><small id="mac-live" hidden></small>
               <div id="pair" hidden>Pairing code <code id="pair-code"></code><small>Share only with your target app on this computer.</small></div>
@@ -87,16 +91,18 @@
     </div>
   </div>
   <div id="session-bar" hidden>
-    <div class="live-state"><span id="timer"><span></span><time>00:00</time></span><span id="live-label">Active</span></div>
+    <div class="live-state"><span id="timer"><span></span><time>00:00</time></span><span id="live-label" role="status">Active</span></div>
     <small id="device-notice" role="status"></small>
     <div class="actions">
       <button id="mark"><i data-icon="bookmark" data-size="16"></i><span>Mark moment</span></button>
+      <button id="add-note" type="button" disabled aria-expanded="false">Add note</button>
       <button id="stop"><i data-icon="stop" data-size="14"></i>Stop</button>
     </div>
   </div>
 </section>
 <section id="sessions" hidden>
   <div class="page-title"><h1>Review sessions</h1><div class="actions"><button class="outline" id="combine" hidden>Combine sessions</button><button class="outline" id="import"><i data-icon="upload" data-size="16"></i>Import report</button></div></div>
+  <div id="task-board" hidden></div>
   <div id="history"></div>
 </section>
 <section id="embed" hidden>
@@ -126,12 +132,13 @@
     <h3>Describe the experience</h3>
     <p>Set <code>data-okimochi-kind="game"</code> and an optional public <code>data-okimochi-name</code> on the script. Supported types are <code>game</code>, <code>web</code>, <code>movie</code>, <code>music</code>, <code>story</code>, <code>art</code> and <code>other</code>. Mark the target video with <code>data-okimochi-video</code> or audio with <code>data-okimochi-audio</code> for playback time.</p>
     <h3>What your visitors control</h3>
-    <p>Visitors choose which signals to use before starting. Raw video, audio, typed text and exact pointer paths stay out of reports. Use <code>data-okimochi-area=&quot;Checkout&quot;</code> to give a control or section a public label. Mark sensitive sections with <code>data-okimochi-private</code> to exclude their interaction events.</p>
+    <p>Visitors choose which signals to use before starting. Voice transcript turns speech into text on the device, independently of Voice tone. Visitors can also add notes. They choose whether to share notes and transcripts separately during review. Raw video, audio, text entered on the target site and exact pointer paths stay out of reports. Use <code>data-okimochi-area=&quot;Checkout&quot;</code> to give a control or section a public label. Mark sensitive sections with <code>data-okimochi-private</code> to exclude their interaction events.</p>
     <h3>Receiving a report</h3>
     <p>The participant can download a JSON report or send it to the current page after reviewing it. Listen for the <code>okimochi:report</code> event to receive the report in <code>event.detail</code>. No external service is connected.</p>
+    <p>Save the already approved report unchanged. Confirm receipt only after your site accepts it. Use the delivery ID to recognize retries.</p>
     <pre>window.addEventListener('okimochi:report', event =&gt; {
-  const report = event.detail
-  // Pass the approved report to your feedback system.
+  // Implement acceptOnce to store this ID and report only once.
+  acceptOnce(event.deliveryId, event.detail).then(() =&gt; event.acknowledge())
 })</pre>
   </div>
 </section>

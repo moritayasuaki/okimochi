@@ -2,6 +2,7 @@ import {interpret, finalize, clock} from './engine.js'
 import {targetTypes, isPlayback} from './targets.js'
 import {ContextTrack,linkTimeline} from './protocol.js'
 import {ContextRelay} from './companion.js'
+import {Dictation} from './dictation.js'
 import {MacActivity} from './mac-activity.js'
 
 // A fleeting frame or a tie supplies no expression for this window.
@@ -14,6 +15,8 @@ function stable(a, minimum) {
 const zones = ['top left','top center','top right','middle left','center','middle right','bottom left','bottom center','bottom right']
 const bin = n => Math.max(0, Math.min(2, Math.floor(n*3)))
 const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y)
+const observed=w=>w.marked || w.expression || w.tone || w.transcript || w.keys || w.clicks ||
+  w.distance || w.dwell || w.rewinds || ((w.macMouse||w.macKeys) && w.ms>=100)
 const fresh = () => ({camera:[], mic:[], clicks:0, keys:0, cluster:0, returns:0, rewinds:0, distance:0, zone:-1, area:'', hotSpot:''})
 
 // One instance per opt-in session. Exact coordinates live only between events.
@@ -70,7 +73,7 @@ export class Session {
     listen(window,'pagehide',onHide)
     // Permission prompts and model startup belong to setup. Do not count
     // reactions to them or advance a local target while they are on screen.
-    const pending=new Set(['camera','mic'].filter(k=>enabled[k]))
+    const pending=new Set(['camera','mic','transcript'].filter(k=>enabled[k]))
     this.preparing=true
     const begin=async()=>{
       if(this.closed || !this.preparing || pending.size || this.starting)return
@@ -88,6 +91,7 @@ export class Session {
       this.preparing=false
       this.record.started=Date.now()
       this.start=this.last=performance.now()
+      this.enableAudio()
       this.timer=setInterval(()=>this.collect(),3000)
       onReady?.()
     }
@@ -103,12 +107,17 @@ export class Session {
       try {
         this.worker = new Worker(new URL('./analyze.js',import.meta.url), {type:'module'})
         this.worker.onmessage = e=>this.read(e.data)
-        this.worker.onerror = ()=>{ for (const type of Object.keys(this.devices)) this.fail(type,'Model unavailable') }
-        for (const type of ['camera','mic']) if (options[type]) this.request(type)
+        this.worker.onerror = ()=>{
+          if(this.devices.camera)this.fail('camera','Model unavailable')
+          this.disableTone()
+          this.worker.terminate()
+        }
       } catch {
         for (const type of ['camera','mic']) if (options[type]) this.status(type,'Unavailable')
       }
     }
+    if(options.camera&&this.worker)this.requestCamera()
+    if(options.transcript || (options.mic&&this.worker))this.requestAudio()
   }
   skip(e) {
     return this.preparing || this.ignore?.(e) || e.target.closest?.('input[type="password"], [autocomplete^="cc-"], [autocomplete="one-time-code"], [data-okimochi-private]')
@@ -164,60 +173,102 @@ export class Session {
       }
     }
   }
-  async request(type) {
-    const d = this.devices[type] = {}
-    const camera = type === 'camera'
-    this.status(type,'Requesting access…')
+  async requestCamera() {
+    const d=this.devices.camera={}
+    this.status('camera','Requesting access…')
     try {
-      if (!camera) {
-        d.audio = new AudioContext({sampleRate:16000})
-        await d.audio.resume()
-      }
-      if (d.closed) return
-      const constraints = camera ? {video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}} :
-        {audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}}
-      const stream = await navigator.mediaDevices.getUserMedia(constraints)
-      if (d.closed) { stream.getTracks().forEach(t=>t.stop()); return }
-      d.stream = stream
-      stream.getTracks()[0].onended = ()=>this.fail(type,'Disconnected')
-      this.status(type,'Starting model…')
-      if (camera) {
-        d.video = document.createElement('video')
-        d.video.muted = d.video.playsInline = true
-        d.video.srcObject = stream
-        await d.video.play()
-        if (d.closed) return
-        d.timer = setInterval(async ()=>{
-          if (!d.ready || d.busy || d.video.readyState < 2) return
-          d.busy = true
-          try {
-            const payload = await createImageBitmap(d.video)
-            if (d.closed) return payload.close()
-            this.worker.postMessage({type,payload},[payload])
-          } catch { this.fail(type,'Video unavailable') }
-        },600)
-      } else {
-        await d.audio.audioWorklet.addModule(new URL('./audio.js',import.meta.url))
-        if (d.closed) return
-        d.node = new AudioWorkletNode(d.audio,'tone-window')
-        d.node.port.onmessage = ({data:payload})=>{
-          if (!d.closed && d.ready && !d.busy) {
-            d.busy = true
-            this.worker.postMessage({type,payload},[payload.buffer])
-          }
-        }
-        d.audio.createMediaStreamSource(stream).connect(d.node)
-        d.node.connect(d.audio.destination)
-      }
-      this.worker.postMessage({type})
-    } catch (err) {
-      this.fail(type,err.name === 'NotAllowedError' ? 'Access denied' : 'Device unavailable')
+      const stream=await navigator.mediaDevices.getUserMedia(
+        {video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}})
+      if(d.closed){stream.getTracks().forEach(t=>t.stop());return}
+      d.stream=stream
+      stream.getTracks()[0].onended=()=>this.fail('camera','Disconnected')
+      this.status('camera','Starting model…')
+      d.video=document.createElement('video')
+      d.video.muted=d.video.playsInline=true
+      d.video.srcObject=stream
+      await d.video.play()
+      if(d.closed)return
+      d.timer=setInterval(async ()=>{
+        if(!d.ready || d.busy || d.video.readyState<2)return
+        d.busy=true
+        try {
+          const payload=await createImageBitmap(d.video)
+          if(d.closed)return payload.close()
+          this.worker.postMessage({type:'camera',payload},[payload])
+        }catch{this.fail('camera','Video unavailable')}
+      },600)
+      this.worker.postMessage({type:'camera'})
+    }catch(err){
+      this.fail('camera',err.name==='NotAllowedError'?'Access denied':'Device unavailable')
     }
+  }
+  // A single permission request and stream serve two independent choices.
+  async requestAudio(){
+    const d=this.devices.mic={tone:!!(this.options.mic&&this.worker),transcript:!!this.options.transcript}
+    const update=value=>{
+      if(d.tone)this.status('mic',value)
+      if(d.transcript)this.status('transcript',value)
+    }
+    update('Requesting access…')
+    try {
+      d.audio=new AudioContext({sampleRate:16000})
+      await d.audio.resume()
+      if(d.closed)return
+      const stream=await navigator.mediaDevices.getUserMedia(
+        {audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})
+      if(d.closed){stream.getTracks().forEach(t=>t.stop());return}
+      d.stream=stream
+      stream.getTracks()[0].onended=()=>this.fail('mic','Disconnected')
+      update('Starting model…')
+      await d.audio.audioWorklet.addModule(new URL('./audio.js',import.meta.url))
+      if(d.closed)return
+      d.node=new AudioWorkletNode(d.audio,'tone-window')
+      d.node.onprocessorerror=()=>this.fail('mic','Device unavailable')
+      d.node.port.onmessage=({data:{type,payload,frame}})=>{
+        if(d.closed||this.preparing)return
+        if(type==='transcript'&&d.transcript){
+          this.dictation.add(payload,Math.max(0,(frame-d.origin)/16))
+        }else if(type==='tone'&&d.tone&&d.ready&&!d.busy){
+          d.busy=true
+          this.worker.postMessage({type:'mic',payload},[payload.buffer])
+        }
+      }
+      d.audio.createMediaStreamSource(stream).connect(d.node)
+      d.node.connect(d.audio.destination)
+      if(d.transcript){
+        this.dictation=new Dictation(this.options.lang,value=>{
+          this.status('transcript',value)
+          if(this.dictation.closed){
+            d.transcript=false
+            if(!d.tone)this.fail('mic')
+            else this.enableAudio()
+          }
+        })
+        this.dictation.start()
+      }
+      if(d.tone)this.worker.postMessage({type:'mic'})
+    }catch(err){
+      this.fail('mic',err.name==='NotAllowedError'?'Access denied':'Device unavailable')
+    }
+  }
+  enableAudio(){
+    const d=this.devices.mic
+    if(!d?.node||d.closed||this.preparing)return
+    d.origin??=d.audio.currentTime*16000
+    d.node.port.postMessage({tone:d.tone,transcript:d.transcript})
+  }
+  disableTone(){
+    const d=this.devices.mic
+    if(!d?.tone||d.closed)return
+    d.tone=false
+    this.status('mic','Model unavailable')
+    if(!d.transcript)this.fail('mic')
+    else this.enableAudio()
   }
   read({type,label,usable,ready,error}) {
     const d = this.devices[type]
     if (!d || d.closed) return
-    if (error) return this.fail(type,'Model unavailable')
+    if(error)return type==='mic'?this.disableTone():this.fail(type,'Model unavailable')
     d.ready = true
     d.busy = false
     if (usable && !this.preparing) this.window[type].push(label)
@@ -230,9 +281,17 @@ export class Session {
     clearInterval(d.timer)
     d.stream?.getTracks().forEach(t=>t.stop())
     if (d.video) d.video.srcObject = null
+    d.node?.port.close()
     d.node?.disconnect()
     d.audio?.close().catch(()=>{})
-    if (message) this.status(type,message)
+    if(!message)return
+    if(type==='camera'||d.tone)this.status(type,message)
+    if(d.transcript){
+      this.record.transcriptIncomplete=true
+      this.status('transcript',message==='Access denied'?message:
+        this.preparing?'Transcription unavailable':'Transcript incomplete')
+      this.dictation?.stop()
+    }
   }
   noteContext(event) {
     if(this.capture!=='embed'||!this.track||this.preparing||this.closed)return false
@@ -240,6 +299,24 @@ export class Session {
   }
   mark() {
     if(!this.closed)this.collect(true)
+  }
+  // Reserve the moment when the editor opens. Saving late must retain
+  // its position among other moments, playback time and target snapshots.
+  beginNote(){
+    if(this.closed||this.preparing)return
+    const {windows}=this.record
+    const index=windows.length
+    const moment=this.collect()
+    return {
+      at:moment.at,
+      save:text=>{
+        if(this.closed||!text)return
+        moment.note=text
+        moment.marked=true
+        // Empty windows are normally skipped. Only insert one on Save.
+        if(windows[index]!==moment)windows.splice(index,0,moment)
+      }
+    }
   }
   // Active windows contain observations only. No interpretation, prompt,
   // report callback or automatic feedback is available to a running target.
@@ -271,13 +348,13 @@ export class Session {
     moment.endMs=Math.round(now-this.start)
     if(Number.isFinite(pos)&&pos>=0)moment.mediaMs=Math.round(pos*1000)
     if(ending)r.endMs=moment.endMs
-    if(this.mac&&!this.mac.failed){
-      this.mac.take(moment,ending)
-      r.windows.push(moment)
-    }else if(marked || moment.expression || moment.tone || w.keys || w.clicks || moment.distance || dwell || w.rewinds)
-      r.windows.push(moment)
+    if(this.mac&&!this.mac.failed)this.mac.take(moment,ending)
+    // Keep the interval bounds until the asynchronous inputs finish. No
+    // empty interval survives in the finalized report.
+    if(this.mac||this.dictation||observed(moment))r.windows.push(moment)
     this.window = fresh()
     this.last = now
+    return moment
   }
   stop() {
     if(this.closed)return this.finished
@@ -289,17 +366,15 @@ export class Session {
     this.collect(false,true)
     this.closed=true
     const finish=()=>{
-      if(this.mac){
-        this.record.windows=this.record.windows.filter(w=>
-          w.marked || w.expression || w.tone || w.keys || w.distance ||
-          ((w.macMouse || w.macKeys) && w.ms>=100))
-      }
+      this.dictation?.attach(this.record)
+      if(this.mac||this.dictation)this.record.windows=this.record.windows.filter(observed)
       if(this.track?.overflow||this.relay?.failed)this.record.timelineUnavailable=true
       if(this.track?.timeline)linkTimeline(this.record,this.track.timeline)
       for(const w of this.record.windows)interpret(w)
       return finalize(this.record)
     }
     const drains=[this.mac,this.relay].filter(Boolean).map(source=>source.queue)
+    if(this.options.transcript)drains.push(this.dictation?.stop())
     this.finished=drains.length?Promise.all(drains).then(finish):finish()
     return this.finished
   }

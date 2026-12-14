@@ -23,6 +23,7 @@
   const click = HTMLAnchorElement.prototype.click
   HTMLAnchorElement.prototype.click = function () {
     if (this.download && this.href.startsWith('blob:')) {
+      if(/\.(txt|feature)$/.test(this.download))return fetch(this.href).then(res=>res.text()).then(data=>{window.downloadedText=data})
       return fetch(this.href).then(res=>res.json()).then(data=>{window.downloaded=data})
     }
     return click.call(this)

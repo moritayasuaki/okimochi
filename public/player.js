@@ -121,7 +121,7 @@ async function readStory(file,target) {
   }
 }
 
-export function select(kind='movie',file) {
+export function select(kind='movie',file,revision='v1') {
   if (source) pause()
   if (objectURL) URL.revokeObjectURL(objectURL)
   video.removeAttribute('src')
@@ -131,7 +131,9 @@ export function select(kind='movie',file) {
   const demo=!file && (kind==='movie'||kind==='web')
   const names={movie:'Evening Drift', web:'Trailfinder', other:'Companion'}
   const icons={movie:'film', art:'image', web:'web', music:'sound', story:'studio', other:'signal'}
-  source={kind,demo,name:file?.name || names[kind]}
+  source={kind,demo,name:file?.name || names[kind],revision:kind==='web'?revision:null}
+  $('sample').textContent=kind==='web'?'Sample · '+revision:'Sample'
+  $('site').querySelector('h2').textContent='Find a trail under 4 km.'
   $('source-name').textContent=source.name
   $('source-icon').innerHTML=icon(icons[kind])
   $('sample').hidden=!demo
@@ -170,11 +172,117 @@ function trails() {
     if(!name.toLowerCase().includes($('trail').value.trim().toLowerCase()))continue
     const b=document.createElement('button')
     b.dataset.area=name+' trail'
-    b.textContent=name
-    b.onclick=()=>b.textContent=b.textContent===name?name+' · '+km+' km':name
+    const distance=name+' · '+km+' km'
+    if(source.revision==='v2'){
+      b.textContent=distance
+      b.setAttribute('aria-pressed','false')
+      b.onclick=()=>{
+        for(const item of list.children)item.setAttribute('aria-pressed',String(item===b))
+      }
+    }else{
+      b.textContent=name
+      b.onclick=()=>b.textContent=b.textContent===name?distance:name
+    }
     list.append(b)
   }
   if(!list.childElementCount)list.textContent='No trails found. Try “Lake”.'
 }
 $('trail').oninput=trails
 select()
+
+// Keep the local media association in memory. Imported metadata, even a
+// matching filename, must never select a participant's local file.
+const loadedSources=new WeakMap()
+export function bindReplay(report){
+  if(timed()&&!source.demo&&report.capture==='local')loadedSources.set(report,source)
+}
+export function canReplay(report,w){
+  if(!timed()||report.kind!==source.kind||!duration())return false
+  if(source.demo ? report.capture!=='sample'||report.name!==source.name : loadedSources.get(report)!==source)return false
+  const inRange=m=>Number.isSafeInteger(m.mediaMs)&&m.mediaMs>=0&&m.mediaMs<=Math.round(duration()*1000)
+  return w?inRange(w):report.windows.some(inRange)
+}
+
+// Use a separate view and clock. The review stays open underneath and the
+// original playhead, activity counters and permissions are left untouched.
+export function replay(report,w){
+  if(!w||!canReplay(report,w)||document.body.classList.contains('live')||$('moment-replay'))return
+  pause()
+  const mark=w.mediaMs/1000, from=Math.max(0,mark-3), until=Math.min(duration(),mark+3)
+  const box=document.createElement('dialog')
+  box.id='moment-replay'
+  box.setAttribute('aria-labelledby','replay-title')
+  box.innerHTML=`<h2 id="replay-title">Moment at ${clock(mark)}</h2>
+    <p>${clock(from)} – ${clock(until)} · Capture is off</p>
+    <div class="replay-content"></div>
+    <progress aria-label="Clip position" max="${until-from}" value="0"></progress>
+    <small id="replay-status" role="status"></small>
+    <div class="actions">
+      <button class="outline" id="replay-toggle">Pause</button>
+      <button class="primary" id="replay-close">Back to review</button>
+    </div>`
+  document.body.append(box)
+  const content=box.querySelector('.replay-content'), meter=box.querySelector('progress')
+  const button=$('replay-toggle')
+  const player=document.createElement(source.demo?'canvas':source.kind==='movie'?'video':'audio')
+  content.append(player)
+  const paint=source.demo?createFilm(player):null
+  const events=new AbortController()
+  let at=from, origin, running=false, frameId
+  function halt(){
+    running=false
+    cancelAnimationFrame(frameId)
+    if(!paint)player.pause()
+    button.textContent=at>=until?'Play again':'Play'
+  }
+  function step(now){
+    if(!running||!box.open)return
+    at=Math.min(until,paint?from+Math.max(0,now-origin)/1000:player.currentTime)
+    if(paint)paint(at)
+    meter.value=at-from
+    if(at>=until)return halt()
+    frameId=requestAnimationFrame(step)
+  }
+  function trouble(){
+    if(!box.open)return
+    halt()
+    $('replay-status').textContent='Unable to play the clip. Try Play again.'
+  }
+  function startClip(){
+    if(at>=until)at=from
+    $('replay-status').textContent=''
+    button.textContent='Pause'
+    running=true
+    if(paint)origin=performance.now()-(at-from)*1000
+    else{
+      player.currentTime=at
+      player.play().catch(()=>{if(running)trouble()})
+    }
+    frameId=requestAnimationFrame(step)
+  }
+  if(!paint){
+    player.playsInline=true
+    player.muted=video.muted
+    player.volume=video.volume
+    player.src=objectURL
+    player.onended=()=>{at=until;meter.value=until-from;halt()}
+    player.onerror=trouble
+  }
+  button.onclick=()=>running?halt():startClip()
+  $('replay-close').onclick=()=>box.close()
+  box.onclose=()=>{
+    events.abort()
+    halt()
+    if(!paint){
+      player.removeAttribute('src')
+      player.load()
+    }
+    box.remove()
+  }
+  const {signal}=events
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)halt()},{signal})
+  window.addEventListener('hashchange',()=>box.close(),{signal})
+  window.addEventListener('pagehide',()=>box.close(),{signal})
+  box.showModal()
+  startClip()
+}

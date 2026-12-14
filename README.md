@@ -1,6 +1,6 @@
 # Okimochi
 
-Okimochi collects nonverbal feedback about an experience. A person can use a game, read a story, listen to music, watch a film or try a product without seeing a running interpretation of their feelings. The experience being studied is the **target**. It can run independently of Okimochi.
+Okimochi collects nonverbal feedback about an experience, with optional written notes and speech transcripts. A person can use a game, read a story, listen to music, watch a film or try a product without seeing a running interpretation of their feelings. The experience being studied is the **target**. It can run independently of Okimochi.
 
 **Capture** collects optional cues and neutral timestamps. **Review** lets the participant or a developer examine a finished session. **Connect** explains how to send scene and object identifiers or attach a timeline. A team can work entirely from a participant’s exported JSON report.
 
@@ -22,11 +22,28 @@ risp tasks serve
 
 Open [Capture](http://127.0.0.1:4280/) or [the embedded widget demo](http://127.0.0.1:4280/example.html). The browser build, font, inference runtime and models are bundled. No npm, API key or cloud service is needed. The first run uses Cargo to build the loopback server and may fetch the dependencies pinned in `scripts/native/Cargo.lock`. Subsequent runs can use the local cache.
 
+### Try one complete development loop
+
+1. Open the [Trailfinder sample](http://127.0.0.1:4280/#trailfinder), start a session and try to find a trail shorter than 4 km. Mark the moment where something stands out. All sensors can be off.
+2. Stop and choose **Quick review**. The participant can choose Preserve, Improve or Unsure, skip the question or open the detailed feeling and relationship editor. A choice saves and advances. Marks, notes and transcribed moments come first. For local media, replay a short interval around a mark while the original file is still loaded.
+3. Select **Create AI task**. Check the goal, target, revision, scope, acceptance check and evidence. For this sample these fields are prefilled. **Copy for AI** copies the preview for your coding assistant. **Task JSON** downloads a structured brief. **BDD .feature** saves a draft Given/When/Then scenario for the target team. It uses the goal, scope, revision and acceptance check and omits raw notes and transcripts. Developers can bind those steps to the target’s tests. Both keep a local task. **Save task** works without sending or copying anything.
+4. Try **Trailfinder v2** on the task page. This bundled sample change puts distances on the trail buttons. Prepare the retest, start a new session and try the original task again.
+5. Stop, choose **Record retest outcome** and answer the questions about task completion, ease, remaining difficulty and anything lost. The task in **Review** shows the human result. Open its AI preview for a follow-up brief with the change and retest evidence.
+
+### Use your own product
+
+- **Participant.** Use any capture mode. Keep background recording off unless you intend to switch tabs. If Companion stops when hidden, the return screen explains why and offers a fresh start or review. Enabling background capture is a per-session choice.
+- **Reviewer.** In **Review**, filter by scene, object, action or other context. Check individual rows to narrow the current set. The count, scoped prompt and **Create AI task** follow this selection. **Full report JSON** deliberately covers the entire session, including its timeline. Check the scope before sharing.
+- **Imported submissions.** Newly imported reports are read-only. Open a moment to save a separate developer hypothesis, named author and proposal. These appear only in the corresponding development task, never in participant exports. Participants can choose **Correct my own feedback in a copy** to create a separate editable version. This is a local distinction without identity verification. Older stored reports that predate this feature have no reliable import marker.
+- **Development.** Copy or download the selected task to the tool where you work on the target. The `okimochi.task` v1 handoff has a stable task ID, target, revision, goal, scope, selected evidence with timestamps and attribution, acceptance check, prior human retests, draft Gherkin and prompt. It is separate from the importable v2 participant report. Each preview starts with notes and transcripts excluded. Sharing permission and quote copies are never saved with the task. Enter only information you want to share in the developer fields.
+- **Retest.** Open the saved task, choose **Record change & retest**, enter the actual new revision and describe the change. Use Companion with the same target, pair it with the revised app, or open the updated file. Select inputs and start explicitly. On Stop, answer the retest questions. For unpaired products, verify the match manually. A conflicting target, revision or confirmed scene/object prevents verification. Missing answers or an easier but incomplete task cannot establish improvement.
+- **Storage.** Tasks, annotations and retest links stay in this browser. Deleting a baseline removes its tasks and links. A retest session remains a separate record. Use Task JSON to keep the current development brief and retest outcomes outside this browser. Okimochi never sends them to an AI service or edits an external product automatically.
+
 ### Choose a target
 
 | Mode | When to use it | Available context |
 | --- | --- | --- |
-| [Companion](http://127.0.0.1:4280/#companion) | Any game, site, product, performance or other experience running separately | Session clock, optional camera and voice, manual marks, optional local pairing and optional system-wide input on the same Mac |
+| [Companion](http://127.0.0.1:4280/#companion) | Any game, site, product, performance or other experience running separately | Session clock, optional camera and voice, manual marks and notes, optional local pairing and optional system-wide input on the same Mac |
 | Open a file | Local video, audio, image or plain text story, including Markdown shown as text | Local preview activity and playback time for music and video |
 | Samples | Try the included film or Trailfinder website | Preview activity, playback time or named areas |
 | Embedded widget | A site or browser game where the team wants to measure interaction directly | Opted-in activity in that document, optional scene and object IDs and media time |
@@ -34,13 +51,35 @@ Open [Capture](http://127.0.0.1:4280/) or [the embedded widget demo](http://127.
 ### Run a session
 
 1. Choose a mode in **Capture**. For Companion, select the experience type and optionally enter a public name. Use another window or a second device for the target. On the same Mac, you can opt into system-wide pointer position, speed and key counts. Companion does not inspect another app’s content.
-2. Choose inputs and select **Start session**. Camera and microphone are off by default. With all inputs off, you can still mark times or wait until the end to give feedback. A local player waits for device permissions and model startup before playing.
+2. Choose inputs and select **Start session**. Camera and microphone are off by default. With all inputs off, you can still mark times, write notes or wait until the end to give feedback. A local player waits for device permissions and model startup before playing.
 3. Focus on the target. **Mark moment** saves a timestamp without asking for an emotion. The session bar shows only neutral controls and device availability. No running interpretations or prompts appear.
 4. Choose **Stop**. Local movies and music also end the session when playback finishes. Select **Done** to leave the report for later or **Open review** to inspect it. If the session was empty, **Add feedback** offers a voluntary reflection.
-5. In [Review](http://127.0.0.1:4280/#sessions), filter the timeline by feeling, relationship, layer, quality, scene, object or action. **Marked only** finds your bookmarks. Choose a moment to review its suggestions. A question mark means an interpretation is uncertain. The AI prompt is generated locally. Copy it to use with a model of your choice.
+5. In [Review](http://127.0.0.1:4280/#sessions), filter the timeline by feeling, relationship, layer, quality, scene, object or action. **Marked only** finds your bookmarks. Choose a moment to write a note or review its suggestions. A question mark means an interpretation is uncertain. The AI prompt is generated locally. Copy it to use with a model of your choice.
 6. Download a report as JSON to share it. A developer can import it on a separate device and combine sessions from the same target. A report can contain sensitive information, including file names and derived cues. Review it before sharing.
 
 Switching tabs ends capture by default. Only Companion offers **Continue when I switch tabs**. The choice resets after each session. With this enabled, selected camera and microphone inputs can stay active until you stop or leave the page. A browser may suspend input processing in the background. Keep the capture window visible for consistent timing. The loopback preview runs on the computer serving it. To use another capture device, serve the app there or host the static files over HTTPS.
+
+### Add written feedback
+
+Select **Add note** in the active session bar. The note uses the time you open the editor, even if the target changes while you type. **Save note** bookmarks that moment and hides the text until review. Enter adds a line. Command + Enter or Ctrl + Enter saves. **Cancel**, Escape and ending the session discard an unsaved draft.
+
+You can also write after the experience. In **Review**, choose any moment and type in **Your note**. If there are no moments, choose **Add feedback** after stopping. A note can stand alone. You can leave the feeling, relationship and action open. Use **Clear** and **Save moment** to remove a note while keeping the moment.
+
+**Written notes** offers a timestamped text download. Notes stay in the local report or in the widget’s memory. Check **Include notes in the AI prompt and shared report** during review to include them in the prompt, a JSON export or **Send to site**. You can share notes and transcripts independently. Reopening a report resets both choices.
+
+Only text you enter into Okimochi’s note field becomes written feedback. The activity sensors never collect text from the target. Optional system-wide keyboard frequency on Mac can count key presses made while writing a note. For feedback on an unfamiliar site, use Companion in a separate window to keep the editor outside that site.
+
+### Add spoken feedback
+
+Turn on **Voice transcript** in Capture or the embedded widget. Choose English, Japanese, Spanish, French, German, Italian, Portuguese, Korean or Chinese. Transcription is off by default for each session. You can enable it independently of **Voice tone**. When both are on, they share the same microphone.
+
+The browser loads about 42 MB of bundled [Whisper Tiny files](public/NOTICES.md) when you enable transcription. Speech recognition runs locally. Audio is discarded after processing. Use headphones and get permission from people nearby, since their voices or a soundtrack may also be transcribed.
+
+Speak during the experience. No words appear while capture is active. After **Stop**, open **Review** to check the text alongside your moments. A phrase appears at its approximate midpoint on the session clock. Phrases in one moment are grouped together. The words provide context and do not determine feelings, relationships or actions.
+
+- Use **Edit** to correct mistakes or remove a phrase. **Remove all** deletes the transcript from this report while keeping the other feedback.
+- **Download text** saves a timestamped text file to your device.
+- The standalone app saves text with the local report. The widget keeps it in memory. To include the words in a JSON download, a copied AI prompt or **Send to site**, check **Include transcript in the AI prompt and shared report** during review. This choice resets when the review reopens.
 
 ## Link feelings to a target
 
@@ -93,10 +132,10 @@ Pleasantness belongs to the entire moment. Pick **Pleasant**, **Unpleasant** or 
 
 - While active, the browser summarizes signals in three-second windows. A mark closes a window immediately. Only after the session stops does the browser pass the observations to the Risp interpreter for relationship and feeling suggestions. A timestamp identifies the media position or session time. A recent interaction area can remain relevant for up to five seconds.
 - A facial cue requires at least two matching samples and a majority in the window. Multiple faces, unclear expressions and weak signals are skipped. A neutral expression or even tone alone supplies no specific feeling. Opposing cues such as a smile and tense voice can be left unresolved.
-- The voice model uses short speech windows. It was trained on acted English speech. Use headphones to reduce interference. Sound filtering cannot distinguish every speaker, soundtrack or background noise. Treat all interpretations as fallible.
+- The voice tone model uses short speech windows. It was trained on acted English speech. Use headphones to reduce interference. Sound filtering cannot distinguish every speaker, soundtrack or background noise. Treat all interpretations as fallible.
 - On websites, three clicks within 25 pixels in one second can suggest an obstacle. In a game, even rapid repeated taps can be part of normal play. Only the web context applies these friction rules. Repeated returns between coarse pointer areas together with typing or clicks can suggest uncertainty. Speed alone says nothing about emotion. In the preview and embedded widget, pointer pace and typing pace use CSS pixels and key presses per second with a minimum denominator of one second.
 - With pointer activity enabled, moving playback back at least a second can suggest another look. Curiosity, confusion and a personal connection are possibilities. On a website or artwork, a pointer remaining in an area for three seconds produces one pause cue. The pointer can rest while the person is looking elsewhere. A pause alone leaves the feeling open.
-- The report contains coarse areas, any opted-in Mac activity, counts, derived cue labels, timing, the source name, participant choices and suggested interpretations. Audio, video, raw pointer paths and typed contents are excluded. Standalone capture keeps up to 50 reports in local storage subject to browser capacity. Delete individual reports under Review. The embedded widget keeps reports in memory until sent, discarded or unloaded.
+- The report contains coarse areas, any opted-in Mac activity, counts, derived cue labels, timing, the source name, participant choices, suggested interpretations, written notes and optional spoken feedback. Audio, video, raw pointer paths and text typed in the target are excluded. Standalone capture keeps the latest 50 ordinary sessions plus sessions with active development tasks, subject to browser capacity. Delete individual reports under Review. The embedded widget keeps reports in memory until sent, discarded or unloaded.
 - Earlier numerical reports can be opened. Explicit taps retain their original labels. Scalar model estimates cannot recover the original feeling and are left open. The previous numerical calculator remains isolated in [src/ratings.risp](src/ratings.risp) for compatibility. It is not part of the widget or the live engine.
 
 ## Embed on your site
@@ -117,17 +156,14 @@ Choose static, non-identifying labels for `data-okimochi-area`. Without a label,
         data-okimochi-kind="game" data-okimochi-name="Level 4"></script>
 ```
 
-The visitor chooses inputs and starts the widget. Stop ends all capture. Review opens only on request. They can then review each moment, change either side, discard the report, download JSON or select **Send to site**. Only Send to site dispatches a report to the host page. The [demo](public/example.html) shows a local receiver. There is no central database.
+The visitor chooses inputs and starts the widget. Stop ends all capture. Review opens only on request. They can then review each moment, change either side, discard the report, download JSON or select **Send to site**. Only Send to site and an explicit retry dispatch an approved report to the host page. The [demo](public/example.html) shows a local receiver. There is no central database.
+
+Implement `acceptOnce` in your application. Persist `event.detail` unchanged using `event.deliveryId` to deduplicate retries. Acknowledge both a successful first acceptance and a previously accepted ID. On failure, leave the widget unconfirmed so the participant can download, discard or retry.
 
 ```js
-window.addEventListener('okimochi:report', ({detail}) => {
-  for (const moment of detail.windows) {
-    console.log(moment.where, moment.evidence, moment.emotion, moment.relation,
-                moment.source, moment.relationSource, moment.layer, moment.tendency,
-                moment.quality, moment.additional, moment.startMs, moment.endMs,
-                moment.context, moment.contextSource, moment.action)
-  }
-  console.log(detail.result.prompt)
+window.addEventListener('okimochi:report', async event => {
+  await acceptOnce(event.deliveryId, event.detail)
+  event.acknowledge()
 })
 ```
 
@@ -158,6 +194,22 @@ Use `rewinds` for the number of backward seeks in a window and `dwell` for a poi
 
 When calling the Risp engine directly, pass a resolved `context` object with `target`, optional `revision`, and any `scene`, `object` or `positionMs`. Use `contextSource` of `timing`, `confirmed`, `ambiguous` or `declined`, and optionally an explicit `action` of `preserve` or `improve`. The browser adapter handles time matching, input validation and selection before calling Risp.
 
+## Behavior-driven development
+
+The executable examples are in Risp. Each Given/When/Then scenario has a unique `@test-…` tag naming its example. The runner checks the structure and links before executing the corresponding Risp suites. It does not execute arbitrary English steps.
+
+| Behavior | Scenarios | Risp checks |
+| --- | --- | --- |
+| Preserve approved feedback and confirm delivery | [Delivery](features/delivery.feature) | [Widget](integration/delivery.risp) |
+| Recover from interruptions and replay a mark | [Continuity](features/continuity.feature) | [Capture](integration/continuity.risp) |
+| Confirm a decision without a long questionnaire | [Quick review](features/quick.feature) | [Studio and widget](integration/quick.risp) |
+| Separate authors, select evidence and repeat the goal | [Iteration](features/iteration.feature) | [Handoff](integration/handoff.risp), [retest](integration/retest.risp), [rules](tests/iteration.risp) |
+
+```sh
+risp tasks bdd-list
+risp tasks bdd
+```
+
 ## Build and verify
 
 ```sh
@@ -167,7 +219,7 @@ risp effects src/engine.risp evaluate
 shasum -a 256 -c assets.sha256
 ```
 
-`risp tasks test` runs the [engine tests](tests/) and [integration tests](integration/) through `risp test`. Each case and its expectations are written in Risp. The integration runner starts its own loopback server on an ephemeral port. It uses synthetic display positions and keyboard counts. No real device input or existing browser profile is used.
+`risp tasks test` runs the [engine tests](tests/) and [integration tests](integration/) through `risp test`. Each case and its expectations are written in Risp. The integration runner starts its own loopback server on an ephemeral port. It uses synthetic display positions, keyboard counts and audio. Speech tests exercise the bundled recognizer on silence and use a simulated recognizer for repeatable editing and sharing checks. No real device input or existing browser profile is used.
 
 The full suite requires Chrome on macOS or Linux. Set `OKIMOCHI_CHROME` to the executable path if Chrome is outside its default location. The [native helper](scripts/native/) supplies HTTP, Core Graphics and a private browser connection. The [test helpers](support/) pass observations to Risp for assertions.
 

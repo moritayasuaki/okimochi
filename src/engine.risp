@@ -2,6 +2,7 @@
 ;; an activity pattern can confirm another person's inner experience.
 (import "hierarchy.risp" hierarchy profile array-at field-text)
 (import "relations.risp" catalog member definition feelings-for preferred-relation)
+(import "iteration.risp" next-step assessment)
 (export evaluate interpret)
 
 (def integer () ((e (Pair Bool Json))) I64
@@ -357,4 +358,12 @@
     (let event (field (field parsed 1) 0))
     (let mode (word-at (json-get event "mode")))
     (json-stringify (if (string-equal mode "catalog") (json-array (catalog))
-      (if (string-equal mode "hierarchy") (json-array (hierarchy)) (interpret event))))))
+      (if (string-equal mode "hierarchy") (json-array (hierarchy))
+        (if (string-equal mode "task")
+          (json-string (next-step (enabled (json-get event "improve"))
+            (enabled (json-get event "preserve")) (enabled (json-get event "unresolved"))))
+          (if (string-equal mode "retest")
+            (json-string (assessment (word-at (json-get event "completion"))
+              (word-at (json-get event "experience")) (word-at (json-get event "difficulty"))
+              (word-at (json-get event "loss"))))
+            (interpret event))))))))

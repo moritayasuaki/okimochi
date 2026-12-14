@@ -18,7 +18,7 @@
 <section id="response" aria-live="polite"></section>
 </main>
 <script type="module">
-import {download} from './report.js'
+import {saveFile} from './download.js'
 import {createFilm} from './drift.js'
 createFilm(document.getElementById('scene'))(10)
 const search=document.getElementById('search')
@@ -58,11 +58,16 @@ function render(){
   if(!choices.children.length) choices.textContent='No trails found.'
 }
 search.oninput=render;render()
-window.addEventListener('okimochi:report',({detail})=>{
+window.addEventListener('okimochi:report',event=>{
+  // The event already contains only the approved fields. Serialize once
+  // before acknowledging, so later changes cannot alter the download.
+  const json=JSON.stringify(event.detail,null,2)
+  const name='okimochi-'+event.detail.started+'.json'
   const output=document.getElementById('response')
   output.innerHTML='<h2>Feedback received</h2><p></p><button class="primary">Download report</button>'
   output.querySelector('p').textContent='The demo received your report. Download it to open in Okimochi Review.'
-  output.querySelector('button').onclick=()=>download(detail)
+  output.querySelector('button').onclick=()=>saveFile(name,json,'application/json')
+  event.acknowledge?.()
 })
 </script>
 <script type="module" src="./embed.js" data-okimochi-target="trailfinder" data-okimochi-revision="v1"></script>

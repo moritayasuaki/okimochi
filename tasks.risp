@@ -1,4 +1,5 @@
 ;; Run from the project root. All test cases run under risp test.
+(import "scripts/bdd.risp" bdd-files)
 (def invoke-tool () ((program String) (args (List String))) U32
   (begin
     (let child (run-process program args))
@@ -8,9 +9,20 @@
     (field child 0)))
 
 ;; The native host provides loopback sockets, Core Graphics and Chrome I/O.
-(def host () ((task String)) U32
-  (invoke-tool "cargo" (list String "run" "--quiet" "--locked" "--manifest-path"
-    "scripts/native/Cargo.toml" "--" task)))
+(def host () ((task String) (suites (List String))) U32
+  (begin
+    (let cmd (list String "run" "--quiet" "--locked" "--manifest-path"
+      "scripts/native/Cargo.toml" "--" task))
+    (invoke-tool "cargo" (list-fold suites cmd
+      (lambda ((args (List String)) (file String)) (List String) (list-push args file))))))
+
+;; Validate links on every full run. BDD alone runs just the linked suites.
+(def check-features () ((task String)) U32
+  (match-result (bdd-files)
+    (ok suites
+      (if (string-equal task "bdd-list") 0
+        (host "test" (if (string-equal task "bdd") suites (list String)))))
+    (err msg (begin (eprint msg) 1))))
 
 (def main () ((args (List String))) U32
   (begin
@@ -18,8 +30,11 @@
     (if (string-equal task "serve")
       (begin
         (print "Open http://127.0.0.1:4280/ and press Ctrl-C to stop.")
-        (host "serve"))
+        (host "serve" (list String)))
       (if (string-equal task "build") (invoke-tool "sh" (list String "scripts/build.sh"))
-        (if (string-equal task "test") (host "test")
-          (if (string-equal task "test-core") (invoke-tool "risp" (list String "test" "tests"))
-            (begin (print "risp tasks serve | build | test | test-core") (if (string-equal task "help") 0 1))))))))
+        (if (string-equal task "test-core") (invoke-tool "risp" (list String "test" "tests"))
+          (if (if (string-equal task "test") #t (if (string-equal task "bdd") #t (string-equal task "bdd-list")))
+            (check-features task)
+            (begin
+              (print "risp tasks serve | build | test | test-core | bdd | bdd-list")
+              (if (string-equal task "help") 0 1))))))))
